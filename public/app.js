@@ -190,27 +190,28 @@ async function openAlbum(id,name){
 $('albumClose').onclick=()=>$('album').close();
 
 /* ---- leaderboards and private leagues ---- */
-let leagues=[],scope='',week=false,asked=0; // scope '' is everyone, '+' is the add screen, otherwise a league code
+let leagues=[],scope='',week=false,asked=0,only=store.get('daily-oche-only')==='1'; // scope '' is everyone, '+' is the add screen, otherwise a league code
 function tabs(){
   $('tabs').replaceChildren(...[{code:'',name:'Everyone'},...leagues,{code:'+',name:'Add a league'}].map(l=>{const b=el('button',l.name);b.setAttribute('aria-pressed',scope===l.code);b.onclick=()=>{scope=l.code;tabs();$('rows').replaceChildren();$('note').textContent='';boards()};return b}));
   $('tabs').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
-  $('add').hidden=scope!=='+';$('tools').hidden=$('view').hidden=!scope||scope==='+';if(scope==='+')$('boardHead').textContent='Private leagues'}
+  $('only').hidden=scope==='+';$('only').setAttribute('aria-checked',only);$('add').hidden=scope!=='+';$('tools').hidden=$('view').hidden=!scope||scope==='+';if(scope==='+')$('boardHead').textContent='Private leagues'}
 async function boards(){
   const mine=++asked,sc=scope;if(sc==='+'||!S)return;
   try{
-    const d=await call(sc?'league?code='+encodeURIComponent(sc):'board?date='+S.date);if(mine!==asked)return;
+    const d=await call((sc?'league?code='+encodeURIComponent(sc):'board?date='+S.date)+(only?'&confirmed=1':''));if(mine!==asked)return;
     const wk=sc&&week,rows=sc?d[wk?'week':'today']:d.rows;
     for(const b of $('view').children)b.setAttribute('aria-pressed',(b.dataset.w==='week')===week);
     $('boardHead').textContent=sc?d.name:'Today';
-    $('rows').replaceChildren(...rows.map(x=>{const idle=!wk&&!x.cleared,li=el('li','',(x.me?'me ':'')+(!idle&&x.rank===1&&(!wk||x.points)?'first':'')),who=el('div','','who'),c=el('div','','sc');
+    $('rows').replaceChildren(...rows.map(x=>{const idle=!wk&&!x.cleared,li=el('li','',(x.bot?'bot ':'')+(x.me?'me ':'')+(!idle&&x.rank===1&&(!wk||x.points)?'first':'')),who=el('div','','who'),c=el('div','','sc');
       if(sc&&!wk&&x.photos){const b=el('button',x.name);b.setAttribute('aria-label',`${x.name}, see photos`);b.onclick=()=>openAlbum(x.id,x.name);who.append(b)}else who.append(x.name);
-      if(!wk&&x.cleared)who.append(x.photos>=x.cleared?el('small','Confirmed','yes'):el('small',x.photos?`Unconfirmed, ${x.cleared-x.photos} without a photo`:'Unconfirmed, no photos'));
+      if(x.bot)who.append(el('br'),el('small','Computer','tag'));
+      else if(!wk&&x.cleared)who.append(x.photos>=x.cleared?el('small','Confirmed','yes'):el('small',x.photos?`Unconfirmed, ${x.cleared-x.photos} without a photo`:'Unconfirmed, no photos'));
       if(idle)c.append(el('small','Not started'));
       else c.append(el('span',wk?x.points:x.darts,'n'),el('small',wk?`${x.points===1?'point':'points'}, ${x.days} ${x.days===1?'day':'days'}`:x.cleared>=N?'darts':`darts, ${x.cleared} of ${N}`));
       if(d.owner&&!x.me&&!wk){const k=el('button','Remove','kick');k.setAttribute('aria-label','Remove '+x.name);k.onclick=async()=>{if(await ask(`Remove ${x.name} from ${d.name}?`,'Remove'))act('league/remove',{code:sc,id:x.id})};c.append(k)}
-      li.append(el('span',idle?'–':x.rank,'n'),who,c);return li}));
+      li.append(el('span',idle?'–':x.bot?'':x.rank,'n'),who,c);return li}));
     $('points').textContent=sc?(wk?'Each day: 5 points for first, 3 for second, 2 for third, 1 for finishing. Monday to Sunday. ':'')+`League code: ${sc}`:'';
-    $('note').textContent=sc?(rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.length?'':'Nobody is on the board yet. Finish a round and you will be.';
+    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every hit to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place.`:rows.length?'':'Nobody is on the board yet. Finish a round and you will be.';
   }catch(e){if(mine!==asked)return;
     if(e.status===404&&sc){scope='';await loadLeagues();return boards()}
     if(e.status===410){await refresh();draw();return}
@@ -219,6 +220,7 @@ async function loadLeagues(){if(S)try{leagues=(await call('leagues')).leagues}ca
 async function act(path,body){
   try{const d=await call(path,body);leagues=d.leagues;scope=d.code||(leagues.some(l=>l.code===scope)?scope:'');$('note').textContent='';tabs();await boards();return true}
   catch(e){toast(e.message,4000)}}
+$('only').onclick=()=>{only=!only;store.set('daily-oche-only',only?'1':'0');$('only').setAttribute('aria-checked',only);boards()};
 $('view').onclick=e=>{const w=e.target.dataset.w;if(w){week=w==='week';boards()}};
 $('newForm').onsubmit=async e=>{e.preventDefault();if(await act('league/new',{name:$('lname').value}))$('lname').value=''};
 $('joinForm').onsubmit=async e=>{e.preventDefault();if(await act('league/join',{code:$('lcode').value.trim()}))$('lcode').value=''};

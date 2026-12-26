@@ -50,6 +50,7 @@
   <h2 id="boardHead">Today</h2>
   <div id="tabs" role="group" aria-label="Choose a leaderboard"></div>
   <div id="view" role="group" aria-label="Period" hidden><button data-w="today">Today</button><button data-w="week">This week</button></div>
+  <button id="only" role="switch" aria-checked="false"><span>Confirmed scores only</span><i aria-hidden="true"></i></button>
   <ol id="rows"></ol><p id="note" role="status"></p>
   <div id="tools" hidden><p id="points"></p><div class="pair"><button class="go" id="invite">Invite mates</button><button id="leave">Leave league</button></div></div>
   <div id="add" hidden>
@@ -67,7 +68,7 @@
     <li><b>Throw three at your own board.</b> The route is a suggestion. Any three darts that make the exact number count.</li>
     <li><b>Key in your total.</b> Hit it and the next target opens. Miss and you go again. Every visit costs three darts, and there's no skipping.</li>
     <li><b>Photograph each hit.</b> Take it before you pull your darts. The game finds them and checks the score. If it gets one wrong, tap to fix it.</li>
-    <li><b>No photo?</b> The hit still counts, but your score shows as unconfirmed.</li>
+    <li><b>No photo?</b> The hit still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Keep it fair.</b> Scores open 15 seconds apart. A typo can be undone for 20 seconds.</li>
   </ol>
   <p class="small">30 darts is a perfect day. New targets arrive at midnight, UK time. Darts are spotted on your phone by the <a href="https://github.com/Zaybrah/knurl" rel="noopener">Knurl</a> model, trained on the <a href="https://dx.doi.org/10.21227/05e7-xs69" rel="noopener">DeepDarts dataset</a> by William McNally (CC BY 4.0).</p>

@@ -65,6 +65,19 @@ export async function daily(seed, date) {
   return out;
 }
 
+/* ---------- computer players: always labelled, never given a place, never counted as players ---------- */
+const BOTS = [['The Machine', .62], ['Treble Trouble', .5], ['Steady Eddie Bot', .42], ['Robo Oche', .36], ['Bullseye Bot', .31], ['Shanghai Sam 3000', .27], ['Checkout Chip', .23], ['The Pub Regular', .19], ['Wire Finder', .16], ['Bounce-Out Bot', .13]];
+const BOTS_UNTIL = 30; // they step aside once this many real people have played that day
+async function bots(seed, date) {
+  let h = parseInt((await sha(seed + ':bots:' + date)).slice(0, 8), 16);
+  const r = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+  return BOTS.map(([name, skill]) => {
+    let visits = 0; // the chance of hitting falls as the rounds get harder
+    for (let i = 0; i < N; i++) { const p = skill * (1.15 - .06 * i); let n = 1; while (n < 25 && r() > p) n++; visits += n; }
+    return { bot: true, name, cleared: N, darts: 3 * visits };
+  });
+}
+
 /* ---------- who is asking ---------- */
 async function who(req, env, need = true) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
@@ -172,26 +185,32 @@ async function proof(env, meta, p, code, id, round, now) { // league mates only,
 
 /* ---------- leaderboards ---------- */
 const ranked = (rows, key) => { let rank = 0; return rows.map((x, i) => { if (!i || key(x) !== key(rows[i - 1])) rank = i + 1; return { rank, ...x }; }); };
-async function world(env, p, date) {
-  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0 ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
-  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0').bind(date).first();
+const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: a photo for every hit
+async function world(env, meta, p, date, confirmed) {
+  const only = confirmed ? TRUE_ONLY : '';
+  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
+  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only).bind(date).first();
   const out = ranked(rows, x => x.cleared + '/' + x.darts).map(({ id, ...x }) => ({ ...x, me: id === p?.id }));
   if (p && !p.banned && !out.some(x => x.me)) {
     const m = await getPlay(env, p.id, date);
-    if (m?.cleared) {
-      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))').bind(date, m.cleared, m.darts).first();
+    if (m?.cleared && (!confirmed || m.photos >= m.cleared)) {
+      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))' + only).bind(date, m.cleared, m.darts).first();
       out.push({ rank: b + 1, name: p.name, cleared: m.cleared, darts: m.darts, photos: m.photos, me: true });
     }
   }
+  if (!confirmed && n < BOTS_UNTIL) {
+    out.push(...await bots(meta.seed, date));
+    out.sort((a, b) => b.cleared - a.cleared || a.darts - b.darts || !!a.bot - !!b.bot);
+  }
   return { players: n, rows: out };
 }
-async function league(env, p, code, now) {
+async function league(env, p, code, now, confirmed) {
   const L = await env.DB.prepare('SELECT l.* FROM leagues l JOIN members m ON m.league = l.code WHERE l.code = ? AND m.player = ?').bind(code, p.id).first();
   if (!L) throw new Fail(404, "You're not in that league.");
   const today = dateAt(now), monday = addDays(today, -((new Date(utc(today)).getUTCDay() + 6) % 7));
   const [mem, plays] = (await env.DB.batch([
     env.DB.prepare('SELECT p.id, p.name FROM members m JOIN players p ON p.id = m.player WHERE m.league = ? ORDER BY p.fold').bind(code),
-    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM plays y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ?').bind(code, monday, today),
+    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM plays y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ?' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
   ])).map(r => r.results);
   const by = Object.fromEntries(mem.map(m => [m.id, { id: m.id, name: m.name, me: m.id === p.id, points: 0, days: 0, cleared: 0, darts: 0, photos: 0 }]));
   const days = {};
@@ -201,11 +220,11 @@ async function league(env, p, code, now) {
   }
   for (const d of Object.values(days)) // 5, 3, 2 for the top three each day, 1 for finishing; ties share the higher points
     for (const y of ranked(d.sort((a, b) => a.darts - b.darts), x => x.darts)) { by[y.player].points += [5, 3, 2][y.rank - 1] ?? 1; by[y.player].days++; }
-  const all = Object.values(by), mine = L.owner === p.id;
+  const all = Object.values(by), mine = L.owner === p.id, seen = x => !confirmed || x.cleared > 0, scored = x => !confirmed || x.days > 0;
   return {
     code, name: L.name, owner: mine, members: all.length,
-    today: ranked(all.sort((a, b) => b.cleared - a.cleared || a.darts - b.darts), x => x.cleared + '/' + x.darts),
-    week: ranked([...all].sort((a, b) => b.points - a.points || b.days - a.days), x => x.points + '/' + x.days),
+    today: ranked(all.filter(seen).sort((a, b) => b.cleared - a.cleared || a.darts - b.darts), x => x.cleared + '/' + x.darts),
+    week: ranked(all.filter(scored).sort((a, b) => b.points - a.points || b.days - a.days), x => x.points + '/' + x.days),
   };
 }
 const mine = async (env, p) => (await env.DB.prepare('SELECT l.code, l.name FROM leagues l JOIN members m ON m.league = l.code WHERE m.player = ? ORDER BY l.name').bind(p.id).all()).results;
@@ -230,6 +249,7 @@ async function api(req, env, url) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'Bad request.');
   }
   const code = String(body.code ?? url.searchParams.get('code') ?? '').toUpperCase();
+  const confirmed = url.searchParams.get('confirmed') === '1';
   switch (route) {
     case 'POST player': {
       const name = nameOf(body), known = await who(req, env, false);
@@ -251,10 +271,10 @@ async function api(req, env, url) {
     case 'GET state': return state(env, meta, await who(req, env), now, url.searchParams.get('date'));
     case 'POST visit': return visit(env, meta, await who(req, env), body, now, false);
     case 'POST undo': return visit(env, meta, await who(req, env), body, now, true);
-    case 'GET board': return world(env, await who(req, env, false), openDate(url.searchParams.get('date'), now).date);
+    case 'GET board': return world(env, meta, await who(req, env, false), openDate(url.searchParams.get('date'), now).date, confirmed);
     case 'GET proof': return proof(env, meta, await who(req, env), code, String(url.searchParams.get('id')), url.searchParams.has('round') ? +url.searchParams.get('round') : null, now);
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
-    case 'GET league': return league(env, await who(req, env), code, now);
+    case 'GET league': return league(env, await who(req, env), code, now, confirmed);
     case 'POST league/new': {
       const p = await who(req, env), name = clean(body.name, 24);
       if (name.length < 2) throw new Fail(400, 'Give the league a name of 2 to 24 characters.');
