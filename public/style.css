@@ -49,8 +49,6 @@ input::placeholder{color:#7d6a58;font-weight:400}label{font-weight:600}
 .miss #entry,.miss #msg{animation:nudge .28s}@keyframes nudge{25%{transform:translateX(-7px)}75%{transform:translateX(7px)}}
 #gotit{background:var(--chalk);color:var(--ink);width:100%;font-size:25px}
 #keys{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}#keys button{font-size:29px;min-height:0;height:clamp(42px,6.6dvh,58px)}
-#keys .go{position:relative;overflow:hidden;isolation:isolate}
-#keys .wait{background:var(--key);color:var(--chalk)}#keys .wait::before{content:"";position:absolute;inset:0;z-index:-1;background:#7a6414;transform-origin:left;transform:scaleX(var(--p,0))}
 
 /* a hit */
 #cheer{position:fixed;inset:0;z-index:30;background:var(--red);display:grid;place-content:center;text-align:center;isolation:isolate;--y:50%;animation:pop .18s}

@@ -40,7 +40,7 @@ In the Cloudflare dashboard, buy a domain or add one you own. Then open Workers 
 
       npx wrangler d1 execute daily-oche --remote --command "UPDATE players SET banned = 1 WHERE fold = 'their name in lower case'"
 
-- Settings such as the 15-second gap and how long photos are kept are at the top of `src/worker.js`.
+- Settings such as the 20-second undo and how long photos are kept are at the top of `src/worker.js`.
 
 ## What is stored
 

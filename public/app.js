@@ -77,8 +77,7 @@ function draw(){
     clock()}
   $('youName').textContent=S.name;const st=S.stats;
   $('stats').replaceChildren(...[['Played',st.played],['Best',st.best??'–'],['Average',st.average??'–'],['Streak',st.streak]].map(([a,b])=>{const d=el('div');d.append(el('p',b),el('span',a));return d}))}
-const enterKey=()=>$('keys').querySelector('[data-k=Enter]');
-function pace(){const ms=left('wait'),w=Math.ceil(ms/1000),k=enterKey();k.textContent=w||'Enter';k.classList.toggle('wait',!!w);k.style.setProperty('--p',1-ms/15000);$('gotit').disabled=!!w;$('undo').hidden=!left('undo')}
+function pace(){$('undo').hidden=!left('undo')}
 function clock(){const m=Math.ceil(left('next')/6e4);$('next').textContent=`Next ten in ${Math.floor(m/60)}h ${m%60}m`}
 setInterval(()=>{if(S&&!editing&&view==='play')S.done?clock():pace()},250);
 async function placing(){$('place').textContent='';try{const d=await call('board?date='+S.date),m=d.rows.find(x=>x.me);if(!m)return;const n=m.rank,th=n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th';$('place').textContent=d.players>1?`${n}${th} of ${d.players} so far today`:'First on the board today'}catch{}}
@@ -96,9 +95,8 @@ function shake(){$('pad').classList.remove('miss');void $('pad').offsetWidth;$('
 async function enter(){
   if(!S||S.done||busy)return;
   if(entry===''){msg='Key in your three-dart total first.';return draw()}
-  const n=+entry,d=n-S.targets[S.cleared].sum,w=left('wait');
+  const n=+entry,d=n-S.targets[S.cleared].sum;
   if(n>180||IMPOSSIBLE.includes(n)){entry='';msg=`${n} can't be scored with three darts.`;draw();return shake()}
-  if(w){msg='Collect your darts first.';return draw()}
   if(!d)return openShot(n);
   const good=await send('visit',{score:n},()=>`${n} is ${Math.abs(d)} ${d<0?'short':'over'}. Go again.`);draw();if(good)shake()}
 async function hit(n,extra={}){const i=S.cleared,good=await send('visit',{score:n,...extra},()=>'');

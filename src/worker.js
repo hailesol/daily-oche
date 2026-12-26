@@ -1,7 +1,6 @@
 // The Daily Oche: every rule that matters is enforced here, never in the page.
 import { fits, HALF } from '../public/rules.js';
 
-const GAP = 15_000;          // minimum time between visits
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
 const ZONE = 'Europe/London';
@@ -119,7 +118,6 @@ async function state(env, meta, p, now, asked) {
     name: p.name, date, day: Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1,
     targets: T.slice(0, t.cleared + 1), // later targets are not sent until they are reached
     rounds: t.rounds, cleared: t.cleared, visits: visits.length, photos, done: t.cleared === N,
-    wait: row && t.cleared < N ? Math.max(0, row.last + GAP - now) : 0,
     undo: row?.fix && !row.done ? Math.max(0, row.last + FIX - now) : 0,
     next: 864e5 - sinceMidnight(now),
     stats: { played: past.length, best: past.length ? Math.min(...past.map(x => x.darts)) : null, average: past.length ? Math.round(past.reduce((a, x) => a + x.darts, 0) / past.length) : null, streak },
@@ -145,7 +143,6 @@ async function visit(env, meta, p, body, now, undo) {
   } else {
     const s = body.score;
     if (!Number.isInteger(s) || s < 0 || s > 180 || IMPOSSIBLE.has(s)) throw new Fail(400, "That can't be scored with three darts.");
-    if (now - row.last < GAP) throw new Fail(429, 'Collect your darts first.');
     if (body.photo && s === T[row.cleared].sum) pic = await checkPhoto(env, body, s);
     visits.push(s); last = now; prev = row.last; fix = 1;
   }
