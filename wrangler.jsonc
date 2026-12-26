@@ -3,6 +3,8 @@
   "main": "src/worker.js",
   "compatibility_date": "2026-09-01",
   "assets": { "directory": "./public", "run_worker_first": ["/api/*"] },
-  // No id needed: Cloudflare creates the database on the first deploy and writes the id here.
-  "d1_databases": [{ "binding": "DB", "database_name": "daily-oche" }]
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // The id only names the database. It isn't a password, so it's fine in a public repo.
+  "d1_databases": [{ "binding": "DB", "database_name": "daily-oche", "database_id": "d56ad0c2-3dbc-4ca1-a2af-a3d55b70a882" }]
 }
