@@ -24,7 +24,7 @@
 </section>
 
 <section id="game" hidden aria-label="Today's game">
-  <header><span id="day"></span><span id="thrown"></span></header>
+  <header><span id="day"></span><button id="autoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.500h4l1.500-2.500h7L17 7.500h4v12H3z"/><circle cx="12" cy="13" r="3.600"/></svg><span id="autoLabel">Auto-score</span></button><span id="thrown"></span></header>
   <ol id="strip" aria-label="Darts used in each round"></ol>
   <div id="stage">
     <div id="aim"><p id="roundNo"></p><p id="target"></p><ul id="route" aria-label="Suggested route"></ul></div>
@@ -68,6 +68,7 @@
     <li><b>Throw three at your own board.</b> The route is a suggestion. Any three darts that make the exact number count.</li>
     <li><b>Key in your total.</b> Hit it and the next target opens. Miss and you go again. Every visit costs three darts, and there's no skipping.</li>
     <li><b>Photograph each hit.</b> Take it before you pull your darts. The game finds them and checks the score. If it gets one wrong, tap to fix it.</li>
+    <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart, and hits are confirmed for you.</li>
     <li><b>No photo?</b> The hit still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
   </ol>
@@ -93,6 +94,23 @@
     <div id="markBtns" hidden><button class="go" id="confirm">Confirm hit</button><div class="pair"><button id="clear">Clear marks</button><button id="retake">Retake</button></div></div>
     <p class="small">League mates can see this photo. It's deleted after three days.</p>
   </div>
+</dialog>
+
+<dialog id="auto" aria-labelledby="autoHead">
+  <header><h2 id="autoHead">Auto-score</h2><button class="quiet" id="autoClose">Close</button></header>
+  <div id="autoPick"><p>Point a camera at your board and just throw. It reads your darts, keeps score and calls out your next target.</p>
+    <button class="go" id="useThis">Use this device's camera</button>
+    <button id="useOther">Use another phone as the camera</button>
+    <p class="small">Prop the camera up so it can't move, out of the way of your darts, with the whole board in view and well lit. The straighter on, the better it scores. A USB webcam works too: open the game on that computer.</p></div>
+  <div id="autoPair" hidden><p>Scan this with the phone you're using as the camera. It scores for you, and this screen keeps up.</p><div id="qr"></div><p id="pairMsg" role="status"></p><button class="quiet" id="pairCopy">Copy the link instead</button></div>
+</dialog>
+
+<dialog id="live" aria-labelledby="liveTarget">
+  <header><p id="liveRound"></p><div><button class="quiet" id="liveVoice" aria-pressed="true">Voice on</button><button class="quiet" id="liveStop">Stop</button></div></header>
+  <div id="liveBody"><div id="liveView"><video id="liveCam" playsinline muted></video></div>
+    <div id="liveInfo"><p id="liveTarget"></p><p id="liveRoute"></p><ul id="liveDarts" aria-label="Darts in the board"></ul><p id="liveMsg" role="status"></p>
+      <select id="livePick" aria-label="Camera" hidden></select>
+      <div class="pair"><button id="liveFix">Fix it</button><button id="liveMiss">Missed the board</button></div></div></div>
 </dialog>
 
 <dialog id="album" aria-labelledby="albumHead">

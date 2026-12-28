@@ -4,3 +4,4 @@
 - The model was trained on the **DeepDarts Dataset**, William McNally (2021), IEEE DataPort, DOI 10.21227/05e7-xs69, CC BY 4.0. Keep this credit, and the one in the game's You tab.
 - **ONNX Runtime Web 1.23.2** (`public/vendor/ort*`), Microsoft, MIT licence.
 - **Passion One** and **Barlow** (`public/fonts`), SIL Open Font License 1.1.
+- **qrcode-generator 1.4.4** (`public/vendor/qrcode-1.4.4.js`), Kazuhiko Arase, MIT licence.

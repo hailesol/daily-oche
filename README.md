@@ -42,6 +42,10 @@ In the Cloudflare dashboard, buy a domain or add one you own. Then open Workers 
 
 - Settings such as the 20-second undo and how long photos are kept are at the top of `src/worker.js`.
 
+## Auto-score
+
+A phone, tablet or USB webcam that stays put can read every dart: Play, Auto-score. A second phone can be linked as the camera by scanning a code. The code works once within ten minutes, and the linked phone can only score for that player, for twelve hours. Video never leaves the phone; only the photo of a hit is uploaded.
+
 ## What is stored
 
 Nicknames, scores, leagues and hit photos. Darts are spotted on the player's own phone; only photos they confirm are uploaded. Photos are visible only to league mates and are cleared after three days. Connection addresses are scrambled, used only to limit new accounts, and cleared daily. Publish a short privacy notice saying this before you open the game to the public.

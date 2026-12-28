@@ -7,6 +7,8 @@ const ZONE = 'Europe/London';
 const ACCOUNTS_PER_DAY = 5;  // new players per connection per day
 const KEEP_PHOTOS = 3;       // days
 const MAX_PHOTO = 300_000;   // characters of base64, about 220 KB
+const PAIR_FOR = 10 * 60_000, CAMERA_FOR = 12 * 3600_000; // a camera code lasts ten minutes, a linked camera twelve hours
+const CAMERA_MAY = ['GET state', 'POST visit', 'POST undo'];
 const MAX_LEAGUES = 10, MAX_MEMBERS = 100;
 const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
 const SHAPES = ['SSS', 'SSS', 'SSS', 'DSS', 'TSS', 'TSS', 'TSD', 'TTS', 'TTS', 'TTD'];
@@ -22,6 +24,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (league TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (league, player))`,
   `CREATE INDEX IF NOT EXISTS members_player ON members (player)`,
+  `CREATE TABLE IF NOT EXISTS pairs (code TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE IF NOT EXISTS cameras (token TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS signups (who TEXT PRIMARY KEY, date TEXT NOT NULL, n INTEGER NOT NULL)`,
 ];
 
@@ -80,7 +84,12 @@ async function bots(seed, date) {
 /* ---------- who is asking ---------- */
 async function who(req, env, need = true) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const p = t ? await env.DB.prepare('SELECT id, name, banned FROM players WHERE token = ?').bind(await sha(t)).first() : null;
+  const h = t && await sha(t);
+  let p = t ? await env.DB.prepare('SELECT id, name, banned FROM players WHERE token = ?').bind(h).first() : null;
+  if (t && !p) { // a linked camera can score for its player and nothing else
+    p = await env.DB.prepare('SELECT p.id, p.name, p.banned FROM cameras c JOIN players p ON p.id = c.player WHERE c.token = ? AND c.expires > ?').bind(h, Date.now()).first();
+    if (p && !CAMERA_MAY.includes(req.method + ' ' + new URL(req.url).pathname.slice(5))) throw new Fail(403, 'Do that on your own device.');
+  }
   if (!p && need) throw new Fail(401, 'Choose a name to play.');
   return p;
 }
@@ -269,6 +278,20 @@ async function api(req, env, url) {
     case 'POST visit': return visit(env, meta, await who(req, env), body, now, false);
     case 'POST undo': return visit(env, meta, await who(req, env), body, now, true);
     case 'GET board': return world(env, meta, await who(req, env, false), openDate(url.searchParams.get('date'), now).date, confirmed);
+    case 'POST pair': {
+      const p = await who(req, env), abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', c = [...crypto.getRandomValues(new Uint8Array(8))].map(x => abc[x % abc.length]).join('');
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM pairs WHERE player = ? OR expires < ?').bind(p.id, now), env.DB.prepare('DELETE FROM cameras WHERE expires < ?').bind(now),
+        env.DB.prepare('INSERT INTO pairs (code, player, expires) VALUES (?, ?, ?)').bind(c, p.id, now + PAIR_FOR)]);
+      return { code: c };
+    }
+    case 'GET pair': { const p = await who(req, env); return { linked: !!(await env.DB.prepare('SELECT 1 FROM pairs WHERE code = ? AND player = ? AND claimed = 1').bind(code, p.id).first()) }; }
+    case 'POST pair/claim': { // each code works once
+      const r = await env.DB.prepare('UPDATE pairs SET claimed = 1 WHERE code = ? AND claimed = 0 AND expires > ? RETURNING player').bind(code, now).first();
+      if (!r) throw new Fail(404, 'That camera code has expired. Get a new one from your other device.');
+      const token = random(24); await env.DB.prepare('INSERT INTO cameras VALUES (?, ?, ?)').bind(await sha(token), r.player, now + CAMERA_FOR).run();
+      return { token };
+    }
     case 'GET proof': return proof(env, meta, await who(req, env), code, String(url.searchParams.get('id')), url.searchParams.has('round') ? +url.searchParams.get('round') : null, now);
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
     case 'GET league': return league(env, await who(req, env), code, now, confirmed);
@@ -299,7 +322,7 @@ async function api(req, env, url) {
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
-    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
     try { return json(await api(req, env, url)); }
     catch (e) {
       if (e instanceof Fail) return json({ error: e.message }, e.status);
