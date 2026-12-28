@@ -22,12 +22,16 @@ input::placeholder{color:#7d6a58;font-weight:400}label{font-weight:600}
 .rays::before{content:"";position:absolute;left:50%;top:var(--y,170px);width:240vmax;height:240vmax;transform:translate(-50%,-50%);border-radius:50%;background:repeating-conic-gradient(from -9deg,var(--deep) 0 18deg,transparent 0 36deg)}
 
 /* start */
-#start{position:relative;min-height:100dvh;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
-.bleed{position:absolute;left:50%;top:0;width:max(150vw,620px);max-width:980px;transform:translate(-50%,-54%)}
+#start{position:relative;min-height:100dvh;padding-top:64px;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden}
+.bleed{position:absolute;left:50%;bottom:calc(100% - 14px);width:max(150vw,620px);max-width:980px;transform:translateX(-50%)}
 .bleed svg,#board svg{display:block;width:100%;height:auto}
 .pitch{position:relative;padding:24px 20px calc(24px + var(--safe));width:100%;max-width:460px;margin:0 auto}
 #start h1{font-size:clamp(64px,20vw,96px);line-height:.8;margin-bottom:14px}
-#nameForm{display:grid;gap:10px;margin-top:20px}#nameMsg:empty{display:none}#nameMsg{font-weight:600}
+#nameForm{display:grid;gap:10px;margin-top:14px}#nameMsg:empty{display:none}#nameMsg{font-weight:600}
+#which{display:grid;grid-template-columns:1fr 1fr;background:var(--deep);border-radius:12px;padding:4px;margin-top:18px}#which button{background:none;font-size:21px;min-height:44px;border-radius:9px}#which [aria-pressed=true]{background:var(--chalk);color:var(--ink)}
+#nameForm label{display:block;margin-bottom:5px}#nameForm .field{margin:0}#peek{font-size:19px;background:var(--deep);min-height:52px}#recover{text-transform:uppercase}
+#saved{border-radius:16px;padding:22px 18px 18px;width:min(92vw,400px)}#saved p{margin:12px 0}#savedCode{font:600 21px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--chalk);color:var(--ink);border-radius:10px;padding:12px 6px;text-align:center;user-select:all;-webkit-user-select:all}
+#secureMe{background:var(--red);border-radius:14px;padding:14px;margin-bottom:14px}#secureMe button{width:100%;margin-top:10px}
 #play{min-height:58px;font-size:27px}
 
 /* play: one screen, no scrolling */
@@ -124,7 +128,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;padd
   .page,#over{padding-top:calc(var(--nav) + 34px);padding-bottom:50px}#toast{bottom:28px}
   #game{height:100dvh;min-height:640px;max-width:1120px;margin:auto;padding:calc(var(--nav) + 14px) 24px 24px;display:grid;grid-template:auto auto 1fr/1.35fr 1fr;column-gap:36px}#game header,#strip{grid-column:1/-1;padding-inline:0}
   #stage{padding:10px 0;grid-template-columns:auto 1fr;gap:28px}#target{font-size:170px}#board{width:min(100%,66dvh);min-width:0}#pad{align-self:center;border-radius:20px;padding:16px}
-  .bleed{top:50%;left:74%;width:min(96vh,56vw);max-width:none;transform:translate(-50%,-50%)}#start{justify-content:center}.pitch{margin:0;padding-left:7vw;max-width:calc(7vw + 400px)}
+  .pitch{position:static}.bleed{bottom:auto;top:50%;left:74%;width:min(96vh,56vw);max-width:none;transform:translate(-50%,-50%)}#start{justify-content:center}.pitch{margin:0;padding-left:7vw;max-width:calc(7vw + 400px)}
   #shot,#album{width:560px;height:auto;max-height:96dvh;margin:auto;border-radius:18px}.frame{width:min(560px,60dvh)}
 }
 @media(max-height:620px) and (max-width:819px){#gotit{min-height:42px}#game header{padding:8px 16px 5px}#read{min-height:40px}#msg{font-size:16px}#roundNo{display:none}#keys button{height:40px}#pad{padding-top:5px;gap:5px}#keys{gap:5px}}

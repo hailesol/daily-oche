@@ -33,7 +33,7 @@ async function call(path,body){
   catch{throw Object.assign(new Error("Can't reach the game. Check your connection and try again."),{status:0})}
   if(!r.ok)throw Object.assign(new Error(d.error||'Something went wrong. Try again.'),{status:r.status});
   return d}
-const take=d=>{S=d;at=Date.now()};
+const take=d=>{S=d;at=Date.now();if(!camKey)store.set('daily-oche-been','1')};
 const left=k=>Math.max(0,S[k]-(Date.now()-at));
 const cost=r=>r.length*3,spent=()=>S.visits*3,photographed=i=>!!S.photos?.includes(i);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch{}};
@@ -76,7 +76,7 @@ function draw(){
       $('card').innerHTML=S.targets.map((x,k)=>`<div class="${photographed(k)?'':'loose'}"><b>${x.sum}</b><i style="width:${100*cost(S.rounds[k])/mx}%;animation-delay:${k*.04}s">${cost(S.rounds[k])}</i></div>`).join('');
       $('key').hidden=S.photos.length>=N;placing()}
     clock()}
-  $('youName').textContent=S.name;const st=S.stats;
+  $('secureMe').hidden=S.secure;$('youName').textContent=S.name;const st=S.stats;
   $('stats').replaceChildren(...[['Played',st.played],['Best',st.best??'–'],['Average',st.average??'–'],['Streak',st.streak]].map(([a,b])=>{const d=el('div');d.append(el('p',b),el('span',a));return d}))}
 function pace(){$('undo').hidden=!left('undo')}
 function clock(){const m=Math.ceil(left('next')/6e4);$('next').textContent=`Next ten in ${Math.floor(m/60)}h ${m%60}m`}
@@ -319,13 +319,36 @@ let invite=new URLSearchParams(location.search).get('join');
 async function joinInvite(){if(!invite||!S)return;const c=invite;invite=null;history.replaceState(null,'','/');if(await act('league/join',{code:c}))toast(`You're in ${leagues.find(l=>l.code===c.toUpperCase())?.name}`)}
 
 /* ---- name, devices, sharing ---- */
-$('nameForm').onsubmit=async e=>{e.preventDefault();$('play').disabled=true;$('nameMsg').textContent='';
-  try{const d=await call('player',{name:$('nick').value,...(S?{date:S.date}:{})});if(d.token)store.set(KEY,d.token);take(d);if(editing)toast('Name saved');editing=false;draw();scrollTo(0,0);setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards()}
-  catch(x){$('nameMsg').textContent=x.message}
-  $('play').disabled=false};
-function naming(on){editing=on;$('nick').value=on?S.name:'';$('play').textContent=on?'Save name':"Play today's ten";$('pitch').hidden=on;$('nameBack').hidden=!on;$('nameMsg').textContent='';draw();scrollTo(0,0)}
-$('rename').onclick=()=>{naming(true);$('nick').focus()};$('nameBack').onclick=()=>naming(false);
-$('move').onclick=async()=>{if(await ask('Get a private link that signs your other device in as you? Anyone with the link can play as you.','Get link'))share(location.origin+'/#key='+store.get(KEY))};
+/* The password is stretched here and never sent, so the server only ever sees a long key made from it. */
+const hexOf=b=>[...new Uint8Array(b)].map(x=>x.toString(16).padStart(2,'0')).join(''),newSalt=()=>hexOf(crypto.getRandomValues(new Uint8Array(16)));
+async function stretch(pass,salt){const k=await crypto.subtle.importKey('raw',new TextEncoder().encode(pass.normalize('NFKC')),'PBKDF2',false,['deriveBits']);
+  return hexOf(await crypto.subtle.deriveBits({name:'PBKDF2',hash:'SHA-256',salt:new TextEncoder().encode('daily-oche:'+salt),iterations:600000},k,256))}
+let mode='join';
+const MODES={join:{go:'Create account and play',pass:'Choose a password, 8 characters or more'},login:{go:'Log in',pass:'Password'},reset:{go:'Set new password',pass:'Choose a new password',hint:'Enter your nickname and the recovery code you saved when you signed up.'},rename:{go:'Save name'},secure:{go:'Set password',pass:'Choose a password, 8 characters or more'}};
+function form(m){mode=m;const x=MODES[m],pw=m!=='rename';editing=m==='rename'||m==='secure';
+  $('which').hidden=editing||m==='reset';for(const b of $('which').children)b.setAttribute('aria-pressed',b.dataset.m===m);
+  $('nameRow').hidden=m==='secure';$('nick').required=m!=='secure';$('codeRow').hidden=m!=='reset';$('recover').required=m==='reset';$('passRow').hidden=!pw;$('pass').required=pw;$('pass').minLength=m==='login'?1:8;
+  $('pass').autocomplete=m==='login'?'current-password':'new-password';$('pass').value='';$('passLabel').textContent=x.pass||'';$('play').textContent=x.go;$('formHint').hidden=!x.hint;$('formHint').textContent=x.hint||'';
+  $('forgot').hidden=m!=='login';$('nameBack').hidden=!editing&&m!=='reset';$('pitch').hidden=m!=='join';$('nameMsg').textContent='';if(editing)$('nick').value=S.name;draw();if(editing)scrollTo(0,0)}
+$('which').onclick=e=>{const m=e.target.dataset.m;if(m)form(m)};
+$('forgot').onclick=()=>form('reset');$('rename').onclick=()=>form('rename');$('setPass').onclick=()=>form('secure');$('nameBack').onclick=()=>{form(S?'join':'login');editing=false;draw()};
+$('peek').onclick=()=>{const on=$('pass').type==='password';$('pass').type=on?'text':'password';$('peek').textContent=on?'Hide':'Show';$('peek').setAttribute('aria-pressed',on)};
+function keepCode(c){const t=c.match(/.{4}/g).join('-');$('savedCode').textContent=t;$('saved').showModal();return new Promise(ok=>$('saved').addEventListener('close',ok,{once:true}))}
+$('savedOk').onclick=()=>$('saved').close();$('savedCopy').onclick=async()=>{try{await navigator.clipboard.writeText($('savedCode').textContent);$('savedCopy').textContent='Copied'}catch{$('savedCopy').textContent='Take a screenshot'}};
+$('nameForm').onsubmit=async e=>{e.preventDefault();if($('play').disabled)return;const m=mode,name=$('nick').value,pass=$('pass').value,say=t=>$('nameMsg').textContent=t;say('');
+  if(m!=='rename'&&m!=='login'&&pass.trim().toLowerCase()===name.trim().toLowerCase())return say("Your password can't be the same as your nickname.");
+  $('play').disabled=true;$('play').textContent='One moment…';
+  try{let d;
+    if(m==='rename')d=await call('player',{name,date:S.date});
+    else{const salt=m==='login'?(await call('salt',{name})).salt:newSalt(),key=await stretch(pass,salt);
+      d=await call({join:'join',login:'login',reset:'reset',secure:'password'}[m],{name,key,salt,...(m==='reset'?{recovery:$('recover').value}:{}),...(S?{date:S.date}:{})});
+      try{localStorage.removeItem(KEY)}catch{}delete mem[KEY]}
+    const code=d.recovery;delete d.recovery;take(d);editing=false;$('pass').value=$('recover').value='';if($('pass').type==='text')$('peek').click();if(m==='rename')toast('Name saved');
+    if(code)await keepCode(code);msg='';entry='';draw();scrollTo(0,0);setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards()}
+  catch(x){say(x.message);if(m==='join'&&/taken/.test(x.message)&&/log in/.test(x.message)){form('login');say('That name already has an account. If it is yours, enter your password.')}}
+  $('play').disabled=false;$('play').textContent=MODES[mode].go};
+$('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
+  try{await call('logout',{});try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
 $('share').onclick=()=>{const sq=r=>cost(r)<=9?'🟩':cost(r)<=18?'🟨':'🟥';share(`The Daily Oche, day ${S.day}: ${spent()} darts\n${S.rounds.map(sq).join('')}`,location.origin)};
 
 /* ---- start up, keep fresh ---- */
@@ -336,11 +359,10 @@ async function wake(){
   if(view==='table')boards()}
 setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
 {
-  const k=/^#key=([0-9a-f]{48})$/.exec(location.hash);
-  if(k){history.replaceState(null,'','/');if(!store.get(KEY)||await ask('Switch this device to the player in that link?','Switch'))store.set(KEY,k[1])}
   const cam=new URLSearchParams(location.search).get('cam');
   if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;take(await call('state'));booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
-  if(camKey){}else if(store.get(KEY))try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message}
-  if(invite&&!S){$('nickLabel').textContent='Pick a name to join the league';$('pitch').textContent="You've been invited to a private league. Everyone gets the same ten targets each day. Fewest darts wins."}
+  if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message}
+  if(!S){form(store.get('daily-oche-been')?'login':'join')}
+  if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten targets each day. Fewest darts wins."}
   booted=true;draw();if(!camKey){await loadLeagues();await joinInvite()}
 }

@@ -12,14 +12,17 @@
 
 <main>
 <section id="start" hidden>
-  <div class="bleed" id="heroBoard"></div>
   <div class="pitch">
+    <div class="bleed" id="heroBoard"></div>
     <h1>The Daily Oche</h1>
     <p id="pitch">Ten targets. The same ten for everyone, every day. Grab your darts and hit them all in as few as you can.</p>
-    <form id="nameForm"><label for="nick" id="nickLabel">Your name on the leaderboard</label>
-      <input id="nick" maxlength="18" autocomplete="nickname" required placeholder="Nickname">
+    <div id="which" role="group" aria-label="New or returning"><button type="button" data-m="join">New player</button><button type="button" data-m="login">Log in</button></div>
+    <form id="nameForm"><p id="formHint" hidden></p>
+      <div id="nameRow"><label for="nick" id="nickLabel">Nickname</label><input id="nick" name="username" maxlength="18" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
+      <div id="codeRow" hidden><label for="recover">Recovery code</label><input id="recover" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
+      <div id="passRow"><label for="pass" id="passLabel">Password</label><div class="field"><input id="pass" name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" required><button type="button" id="peek" aria-pressed="false">Show</button></div></div>
       <p id="nameMsg" role="alert"></p>
-      <button class="go" id="play">Play today's ten</button><button type="button" class="quiet" id="nameBack" hidden>Cancel</button></form>
+      <button class="go" id="play">Create account and play</button><button type="button" class="quiet" id="forgot" hidden>Forgotten your password?</button><button type="button" class="quiet" id="nameBack" hidden>Cancel</button></form>
   </div>
 </section>
 
@@ -62,7 +65,8 @@
 <section id="you" class="page" hidden>
   <h2 id="youName">You</h2>
   <div id="stats"></div>
-  <p class="pair" id="account"><button id="rename">Change my name</button><button id="move">Use another device</button></p>
+  <div id="secureMe" hidden><p><b>Set a password to keep your player.</b> Without one, you can only play on this browser.</p><button class="go" id="setPass">Set a password</button></div>
+  <p class="pair" id="account"><button id="rename">Change my name</button><button id="logout">Log out</button></p>
   <h2>How to play</h2>
   <ol id="how">
     <li><b>Throw three at your own board.</b> The route is a suggestion. Any three darts that make the exact number count.</li>
@@ -118,6 +122,8 @@
   <div class="frame"><div class="lens"><img id="pic" alt="Photo of the dartboard" hidden><svg id="picMarks" viewBox="-212 -212 424 424" aria-hidden="true"></svg></div></div>
   <div class="under"><p id="albumMsg" role="status"></p><div id="thumbs"></div></div>
 </dialog>
+
+<dialog id="saved" aria-labelledby="savedHead"><h2 id="savedHead">Save your recovery code</h2><p>If you forget your password, this is the only way back in. Screenshot it or keep it somewhere safe.</p><p id="savedCode"></p><div class="pair"><button id="savedCopy">Copy</button><button class="go" id="savedOk">I've saved it</button></div></dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>
 <script type="module" src="app.js"></script>

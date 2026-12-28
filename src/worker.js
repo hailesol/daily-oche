@@ -4,7 +4,7 @@ import { fits, HALF } from '../public/rules.js';
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
 const ZONE = 'Europe/London';
-const ACCOUNTS_PER_DAY = 5;  // new players per connection per day
+const ACCOUNTS_PER_DAY = 20;  // new players per connection per day
 const KEEP_PHOTOS = 3;       // days
 const MAX_PHOTO = 300_000;   // characters of base64, about 220 KB
 const PAIR_FOR = 10 * 60_000, CAMERA_FOR = 12 * 3600_000; // a camera code lasts ten minutes, a linked camera twelve hours
@@ -26,6 +26,8 @@ const SCHEMA = [
   `CREATE INDEX IF NOT EXISTS members_player ON members (player)`,
   `CREATE TABLE IF NOT EXISTS pairs (code TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL, claimed INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE IF NOT EXISTS cameras (token TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL)`,
+  `CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, slot INTEGER NOT NULL, n INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS signups (who TEXT PRIMARY KEY, date TEXT NOT NULL, n INTEGER NOT NULL)`,
 ];
 
@@ -49,6 +51,8 @@ function setup(env) {
   return boot ??= (async () => {
     await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
     if (!(await env.DB.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name = 'auto'").first())) await env.DB.prepare('ALTER TABLE photos ADD COLUMN auto INTEGER NOT NULL DEFAULT 0').run(); // sites set up with the first version
+    const have = new Set((await env.DB.prepare("SELECT name FROM pragma_table_info('players')").all()).results.map(r => r.name)); // passwords came later
+    for (const c of ['pass', 'salt', 'recover']) if (!have.has(c)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${c} TEXT`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
     await env.DB.batch([['seed', random(32)], ['launch', dateAt(Date.now())]].map(([k, v]) => env.DB.prepare('INSERT OR IGNORE INTO meta VALUES (?, ?)').bind(k, v)));
     return Object.fromEntries((await env.DB.prepare('SELECT k, v FROM meta').all()).results.map(r => [r.k, r.v]));
   })().catch(e => { boot = undefined; throw e; });
@@ -82,16 +86,42 @@ async function bots(seed, date) {
 }
 
 /* ---------- who is asking ---------- */
+const COOKIE = '__Host-oche', STAY = 365 * 864e5;
+const cookieOf = req => new RegExp('(?:^|; )' + COOKIE + '=([0-9a-f]{48})').exec(req.headers.get('cookie') || '')?.[1];
+const cookie = (t, ms) => `${COOKIE}=${t}; Path=/; Max-Age=${ms / 1000}; HttpOnly; Secure; SameSite=Lax`; // the page's own scripts can't read it, and browsers keep it
+const FIELDS = 'p.id, p.name, p.banned, p.pass IS NOT NULL AS secure';
 async function who(req, env, need = true) {
-  const t = (req.headers.get('authorization') || '').replace(/^Bearer /, '');
-  const h = t && await sha(t);
-  let p = t ? await env.DB.prepare('SELECT id, name, banned FROM players WHERE token = ?').bind(h).first() : null;
-  if (t && !p) { // a linked camera can score for its player and nothing else
-    p = await env.DB.prepare('SELECT p.id, p.name, p.banned FROM cameras c JOIN players p ON p.id = c.player WHERE c.token = ? AND c.expires > ?').bind(h, Date.now()).first();
-    if (p && !CAMERA_MAY.includes(req.method + ' ' + new URL(req.url).pathname.slice(5))) throw new Fail(403, 'Do that on your own device.');
+  const t = (req.headers.get('authorization') || '').replace(/^Bearer /, ''), c = cookieOf(req);
+  let p = null;
+  if (t) {
+    const h = await sha(t);
+    p = await env.DB.prepare(`SELECT ${FIELDS}, 1 AS old FROM players p WHERE p.token = ?`).bind(h).first(); // signed up before there were passwords
+    if (!p) { // a linked camera can score for its player and nothing else
+      p = await env.DB.prepare(`SELECT ${FIELDS} FROM cameras c JOIN players p ON p.id = c.player WHERE c.token = ? AND c.expires > ?`).bind(h, Date.now()).first();
+      if (p && !CAMERA_MAY.includes(req.method + ' ' + new URL(req.url).pathname.slice(5))) throw new Fail(403, 'Do that on your own device.');
+    }
   }
-  if (!p && need) throw new Fail(401, 'Choose a name to play.');
+  if (!p && c) p = await env.DB.prepare(`SELECT ${FIELDS} FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ? AND s.expires > ?`).bind(await sha(c), Date.now()).first();
+  if (!p && need) throw new Fail(401, 'Log in to play.');
   return p;
+}
+async function signIn(env, id, now) {
+  const t = random(24);
+  await env.DB.batch([env.DB.prepare('INSERT INTO sessions VALUES (?, ?, ?)').bind(await sha(t), id, now + STAY), env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now)]);
+  return cookie(t, STAY);
+}
+/* Passwords never reach the server: the page stretches them into a long key first, and only a salted hash of that is kept. */
+const locked = (salt, key) => sha('oche-pass:' + salt + ':' + key);
+const keyOf = v => { if (typeof v !== 'string' || !/^[0-9a-f]{64}$/.test(v)) throw new Fail(400, 'Refresh the page and try again.'); return v; };
+const saltOf = v => { if (typeof v !== 'string' || !/^[0-9a-f]{32}$/.test(v)) throw new Fail(400, 'Refresh the page and try again.'); return v; };
+const ABC = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+const spell = n => { let s = ''; while (s.length < n) for (const x of crypto.getRandomValues(new Uint8Array(n))) if (x < 248 && s.length < n) s += ABC[x % 31]; return s; };
+const tidy = v => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const address = async (req, meta, now) => sha(meta.seed + dateAt(now) + (req.headers.get('cf-connecting-ip') || 'local')); // the address itself is never stored
+async function guard(env, meta, req, name, now) { // slows down anyone guessing passwords or codes
+  const from = await address(req, meta, now), slot = Math.floor(now / 9e5), keys = [[from + ':' + name + ':' + slot, 10], [from + ':' + slot, 40]];
+  for (const [k, max] of keys) if ((await env.DB.prepare('SELECT n FROM tries WHERE who = ?').bind(k).first())?.n >= max) throw new Fail(429, 'Too many tries. Wait 15 minutes and try again.');
+  return () => env.DB.batch([...keys.map(([k]) => env.DB.prepare('INSERT INTO tries VALUES (?, ?, 1) ON CONFLICT (who) DO UPDATE SET n = n + 1').bind(k, slot)), env.DB.prepare('DELETE FROM tries WHERE slot < ?').bind(slot - 1)]);
 }
 function nameOf(body) {
   const name = clean(body.name, 18);
@@ -124,7 +154,7 @@ async function state(env, meta, p, now, asked) {
   if (!has.has(d)) d = addDays(d, -1);
   while (has.has(d)) { streak++; d = addDays(d, -1); }
   return {
-    name: p.name, date, day: Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1,
+    name: p.name, secure: !!p.secure, date, day: Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1,
     targets: T.slice(0, t.cleared + 1), // later targets are not sent until they are reached
     rounds: t.rounds, cleared: t.cleared, visits: visits.length, photos, done: t.cleared === N,
     undo: row?.fix && !row.done ? Math.max(0, row.last + FIX - now) : 0,
@@ -257,23 +287,54 @@ async function api(req, env, url) {
   const code = String(body.code ?? url.searchParams.get('code') ?? '').toUpperCase();
   const confirmed = url.searchParams.get('confirmed') === '1';
   switch (route) {
-    case 'POST player': {
-      const name = nameOf(body), known = await who(req, env, false);
-      if (known) {
-        await env.DB.prepare('UPDATE players SET name = ?, fold = ? WHERE id = ?').bind(name, name.toLowerCase(), known.id).run().catch(taken);
-        return state(env, meta, { ...known, name }, now, body.date);
-      }
-      const from = await sha(meta.seed + dateAt(now) + (req.headers.get('cf-connecting-ip') || 'local')); // the address itself is never stored
-      const token = random(24), p = { id: random(8), name, banned: 0 };
+    case 'POST player': { // change name
+      const name = nameOf(body), p = await who(req, env);
+      await env.DB.prepare('UPDATE players SET name = ?, fold = ? WHERE id = ?').bind(name, name.toLowerCase(), p.id).run().catch(taken);
+      return state(env, meta, { ...p, name }, now, body.date);
+    }
+    case 'POST salt': { // unknown names get a made-up salt, so this doesn't say which names exist
+      const fold = clean(body.name, 18).toLowerCase(), p = await env.DB.prepare('SELECT salt FROM players WHERE fold = ?').bind(fold).first();
+      return { salt: p?.salt || (await sha(meta.seed + ':salt:' + fold)).slice(0, 32) };
+    }
+    case 'POST join': {
+      const name = nameOf(body), salt = saltOf(body.salt), key = keyOf(body.key), code = spell(16), from = await address(req, meta, now);
       const seen = await env.DB.prepare('SELECT n FROM signups WHERE who = ?').bind(from).first();
       if (seen?.n >= ACCOUNTS_PER_DAY) throw new Fail(429, 'Too many new players from this connection today. Try again tomorrow.');
-      await env.DB.prepare('INSERT INTO players (id, token, name, fold, created) VALUES (?, ?, ?, ?, ?)').bind(p.id, await sha(token), name, name.toLowerCase(), now).run().catch(taken);
+      const pass = await locked(salt, key), recover = await locked(salt, code), old = await env.DB.prepare('SELECT id, pass FROM players WHERE fold = ?').bind(name.toLowerCase()).first();
+      if (old?.pass) throw new Fail(409, 'That name is taken. If it is yours, log in instead.');
+      const id = old?.id || random(8);
+      if (old) { // a name from before there were passwords: whoever sets one first keeps it, with its scores
+        const r = await env.DB.prepare('UPDATE players SET pass = ?, salt = ?, recover = ?, token = ? WHERE id = ? AND pass IS NULL').bind(pass, salt, recover, random(32), id).run();
+        if (!r.meta.changes) throw new Fail(409, 'That name is taken. Try another.');
+      } else await env.DB.prepare('INSERT INTO players (id, token, name, fold, created, pass, salt, recover) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(id, random(32), name, name.toLowerCase(), now, pass, salt, recover).run().catch(taken);
       await env.DB.batch([
         env.DB.prepare('INSERT INTO signups VALUES (?, ?, 1) ON CONFLICT (who) DO UPDATE SET n = n + 1').bind(from, dateAt(now)),
         env.DB.prepare('DELETE FROM signups WHERE date < ?').bind(dateAt(now)),
       ]);
-      return { token, ...await state(env, meta, p, now) };
+      const p = await env.DB.prepare(`SELECT ${FIELDS} FROM players p WHERE p.id = ?`).bind(id).first();
+      return { cookie: await signIn(env, id, now), recovery: code, ...await state(env, meta, p, now) };
     }
+    case 'POST login': case 'POST reset': {
+      const fold = clean(body.name, 18).toLowerCase(), reset = route === 'POST reset', failed = await guard(env, meta, req, fold, now);
+      const p = await env.DB.prepare(`SELECT ${FIELDS}, p.pass, p.salt, p.recover FROM players p WHERE p.fold = ?`).bind(fold).first();
+      if (p && !p.pass) throw new Fail(409, 'That name has no password yet. Choose New player and set one to claim it.');
+      if (!p || await locked(p.salt, reset ? tidy(body.recovery) : keyOf(body.key)) !== (reset ? p.recover : p.pass)) { await failed(); throw new Fail(401, reset ? "That name and recovery code don't match." : "That name and password don't match."); }
+      let code;
+      if (reset) { // a used code is replaced, and every other device is logged out
+        const salt = saltOf(body.salt); code = spell(16);
+        await env.DB.batch([env.DB.prepare('UPDATE players SET pass = ?, salt = ?, recover = ?, token = ? WHERE id = ?').bind(await locked(salt, keyOf(body.key)), salt, await locked(salt, code), random(32), p.id),
+          env.DB.prepare('DELETE FROM sessions WHERE player = ?').bind(p.id), env.DB.prepare('DELETE FROM cameras WHERE player = ?').bind(p.id)]);
+      }
+      return { cookie: await signIn(env, p.id, now), recovery: code, ...await state(env, meta, p, now) };
+    }
+    case 'POST password': { // for players who signed up before there were passwords
+      const p = await who(req, env); if (p.secure) throw new Fail(409, 'This player already has a password.');
+      const salt = saltOf(body.salt), code = spell(16);
+      const r = await env.DB.prepare('UPDATE players SET pass = ?, salt = ?, recover = ?, token = ? WHERE id = ? AND pass IS NULL').bind(await locked(salt, keyOf(body.key)), salt, await locked(salt, code), random(32), p.id).run();
+      if (!r.meta.changes) throw new Fail(409, 'This player already has a password.');
+      return { cookie: await signIn(env, p.id, now), recovery: code, ...await state(env, meta, { ...p, secure: 1 }, now, body.date) };
+    }
+    case 'POST logout': { const c = cookieOf(req); if (c) await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(await sha(c)).run(); return { cookie: cookie('', 0) }; }
     case 'GET state': return state(env, meta, await who(req, env), now, url.searchParams.get('date'));
     case 'POST visit': return visit(env, meta, await who(req, env), body, now, false);
     case 'POST undo': return visit(env, meta, await who(req, env), body, now, true);
@@ -323,7 +384,8 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
-    try { return json(await api(req, env, url)); }
+    if (req.method === 'POST' && req.headers.get('origin') && req.headers.get('origin') !== url.origin) return json({ error: 'Not allowed.' }, 403);
+    try { const { cookie: set, ...data } = await api(req, env, url), res = json(data); if (set) res.headers.set('set-cookie', set); return res; }
     catch (e) {
       if (e instanceof Fail) return json({ error: e.message }, e.status);
       console.error(e); return json({ error: 'Something went wrong. Try again.' }, 500);

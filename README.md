@@ -48,7 +48,7 @@ A phone, tablet or USB webcam that stays put can read every dart: Play, Auto-sco
 
 ## What is stored
 
-Nicknames, scores, leagues and hit photos. Darts are spotted on the player's own phone; only photos they confirm are uploaded. Photos are visible only to league mates and are cleared after three days. Connection addresses are scrambled, used only to limit new accounts, and cleared daily. Publish a short privacy notice saying this before you open the game to the public.
+Nicknames, scores, leagues and hit photos. Passwords are never stored or sent: the player's browser turns them into a long key, and only a salted hash of that is kept. There are no email addresses, so a forgotten password needs the recovery code shown at sign-up. One cookie keeps players logged in. Darts are spotted on the player's own phone; only photos they confirm are uploaded. Photos are visible only to league mates and are cleared after three days. Connection addresses are scrambled, used only to limit new accounts, and cleared daily. Publish a short privacy notice saying this before you open the game to the public.
 
 Photos are the main use of space, roughly half a megabyte per player per day. If the game takes off, move them to Cloudflare R2 storage.
 
