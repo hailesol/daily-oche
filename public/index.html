@@ -72,7 +72,7 @@
   <ol id="how">
     <li><b>Throw three at your own board.</b> The route is a suggestion. Any three darts that make the exact number count.</li>
     <li><b>Key in your total.</b> Hit it and the next target opens. Miss and you go again. Every visit costs three darts, and there's no skipping.</li>
-    <li><b>Photograph each hit.</b> Take it before you pull your darts. The game finds them and checks the score. If it gets one wrong, tap to fix it.</li>
+    <li><b>Photograph each hit.</b> Take it before you pull your darts. The game finds them and checks the score. If it gets one wrong, tap to fix it. The photo never leaves your phone.</li>
     <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart, and hits are confirmed for you.</li>
     <li><b>No photo?</b> The hit still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
@@ -98,7 +98,7 @@
     <p id="shotMsg" role="status"></p>
     <div id="aimBtns"><button id="snap" aria-label="Take photo"></button><button class="quiet" id="noPhoto">Continue without a photo</button></div>
     <div id="markBtns" hidden><button class="go" id="confirm">Confirm hit</button><div class="pair"><button id="clear">Clear marks</button><button id="retake">Retake</button></div></div>
-    <p class="small">League mates can see this photo. It's deleted after three days.</p>
+    <p class="small">This photo stays on your phone. Only where your darts landed is sent.</p>
   </div>
 </dialog>
 
@@ -119,15 +119,9 @@
       <div class="pair"><button id="liveFix">Fix it</button><button id="liveMiss">Missed the board</button></div></div></div>
 </dialog>
 
-<dialog id="album" aria-labelledby="albumHead">
-  <header><h2 id="albumHead"></h2><button class="quiet" id="albumClose">Close</button></header>
-  <div class="frame"><div class="lens"><img id="pic" alt="Photo of the dartboard" hidden><svg id="picMarks" viewBox="-212 -212 424 424" aria-hidden="true"></svg></div></div>
-  <div class="under"><p id="albumMsg" role="status"></p><div id="thumbs"></div></div>
-</dialog>
-
 <dialog id="saved" aria-labelledby="savedHead"><h2 id="savedHead">Save your recovery code</h2><p>If you forget your password, this is the only way back in. Screenshot it or keep it somewhere safe.</p><p id="savedCode"></p><div class="pair"><button id="savedCopy">Copy</button><button class="go" id="savedOk">I've saved it</button></div></dialog>
 
-<dialog id="gone" aria-labelledby="goneHead"><h2 id="goneHead">Delete your account?</h2><p>This removes your nickname, scores, photos and league places. It can't be undone.</p>
+<dialog id="gone" aria-labelledby="goneHead"><h2 id="goneHead">Delete your account?</h2><p>This removes your nickname, scores and league places. It can't be undone.</p>
   <form id="goneForm"><div id="gonePass"><label for="gonePw">Enter your password to confirm</label><input id="gonePw" type="password" autocomplete="current-password"></div><p id="goneMsg" role="alert"></p><div class="pair"><button type="button" id="goneNo">Keep it</button><button class="go" id="goneYes">Delete it</button></div></form></dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>

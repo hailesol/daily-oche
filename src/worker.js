@@ -5,8 +5,6 @@ const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
 const ZONE = 'Europe/London';
 const ACCOUNTS_PER_DAY = 20;  // new players per connection per day
-const KEEP_PHOTOS = 3;       // days
-const MAX_PHOTO = 300_000;   // characters of base64, about 220 KB
 const PAIR_FOR = 10 * 60_000, CAMERA_FOR = 12 * 3600_000; // a camera code lasts ten minutes, a linked camera twelve hours
 const CAMERA_MAY = ['GET state', 'POST visit', 'POST undo'];
 const MAX_LEAGUES = 10, MAX_MEMBERS = 100;
@@ -18,8 +16,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS players (id TEXT PRIMARY KEY, token TEXT UNIQUE NOT NULL, name TEXT NOT NULL, fold TEXT UNIQUE NOT NULL, banned INTEGER NOT NULL DEFAULT 0, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS plays (player TEXT NOT NULL, date TEXT NOT NULL, v TEXT NOT NULL DEFAULT '[]', cleared INTEGER NOT NULL DEFAULT 0, darts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, prev INTEGER NOT NULL DEFAULT 0, fix INTEGER NOT NULL DEFAULT 0, photos INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date))`,
-  `CREATE TABLE IF NOT EXISTS photos (player TEXT NOT NULL, date TEXT NOT NULL, round INTEGER NOT NULL, img TEXT NOT NULL, marks TEXT NOT NULL, hash TEXT UNIQUE NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, round))`,
-  `CREATE INDEX IF NOT EXISTS photos_date ON photos (date)`,
+  `DROP TABLE IF EXISTS photos`, // earlier versions kept pictures; now only where the darts landed is kept
+  `CREATE TABLE IF NOT EXISTS checks (player TEXT NOT NULL, date TEXT NOT NULL, round INTEGER NOT NULL, marks TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, round))`,
   `CREATE INDEX IF NOT EXISTS plays_board ON plays (date, cleared DESC, darts)`,
   `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (league TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (league, player))`,
@@ -50,7 +48,6 @@ let boot; // one-off set-up per server instance: tables, a secret seed and the l
 function setup(env) {
   return boot ??= (async () => {
     await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
-    if (!(await env.DB.prepare("SELECT 1 FROM pragma_table_info('photos') WHERE name = 'auto'").first())) await env.DB.prepare('ALTER TABLE photos ADD COLUMN auto INTEGER NOT NULL DEFAULT 0').run(); // sites set up with the first version
     const have = new Set((await env.DB.prepare("SELECT name FROM pragma_table_info('players')").all()).results.map(r => r.name)); // passwords came later
     for (const c of ['pass', 'salt', 'recover']) if (!have.has(c)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${c} TEXT`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
     await env.DB.batch([['seed', random(32)], ['launch', dateAt(Date.now())]].map(([k, v]) => env.DB.prepare('INSERT OR IGNORE INTO meta VALUES (?, ?)').bind(k, v)));
@@ -149,7 +146,7 @@ async function state(env, meta, p, now, asked) {
   if (late && (!row || row.done)) { date = dateAt(now); row = await getPlay(env, p.id, date); }
   const T = await daily(meta.seed, date), visits = row ? JSON.parse(row.v) : [], t = tally(visits, T);
   const past = (await env.DB.prepare('SELECT date, darts FROM plays WHERE player = ? AND done = 1 ORDER BY date DESC').bind(p.id).all()).results;
-  const photos = row?.photos ? (await env.DB.prepare('SELECT round FROM photos WHERE player = ? AND date = ?').bind(p.id, date).all()).results.map(x => x.round) : [];
+  const photos = row?.photos ? (await env.DB.prepare('SELECT round FROM checks WHERE player = ? AND date = ?').bind(p.id, date).all()).results.map(x => x.round) : [];
   const has = new Set(past.map(x => x.date)); let d = dateAt(now), streak = 0;
   if (!has.has(d)) d = addDays(d, -1);
   while (has.has(d)) { streak++; d = addDays(d, -1); }
@@ -175,53 +172,38 @@ async function visit(env, meta, p, body, now, undo) {
   const visits = JSON.parse(row.v), stale = () => new Fail(409, 'Your game moved on in another tab. This is where it stands.');
   if (body.visits !== visits.length) throw stale();
   if (row.done) throw new Fail(409, "Today's ten are done.");
-  let last, prev, fix, pic;
+  let last, prev, fix, check;
   if (undo) {
     if (!row.fix || now - row.last > FIX || !visits.length) throw new Fail(409, 'Too late to undo. That score stands.');
     visits.pop(); last = row.prev; prev = 0; fix = 0;
   } else {
     const s = body.score;
     if (!Number.isInteger(s) || s < 0 || s > 180 || IMPOSSIBLE.has(s)) throw new Fail(400, "That can't be scored with three darts.");
-    if (body.photo && s === T[row.cleared].sum) pic = await checkPhoto(env, body, s);
+    if (body.marks && s === T[row.cleared].sum) check = checkMarks(body, s);
     visits.push(s); last = now; prev = row.last; fix = 1;
   }
   const t = tally(visits, T);
   const r = await env.DB.prepare('UPDATE plays SET v = ?, cleared = ?, darts = ?, done = ?, last = ?, prev = ?, fix = ? WHERE player = ? AND date = ? AND v = ? AND last = ?')
     .bind(JSON.stringify(visits), t.cleared, t.darts, t.cleared === N ? 1 : 0, last, prev, fix, p.id, date, row.v, row.last).run();
   if (!r.meta.changes) throw stale();
-  if (undo || pic) await env.DB.batch([
-    undo ? env.DB.prepare('DELETE FROM photos WHERE player = ? AND date = ? AND round >= ?').bind(p.id, date, t.cleared)
-      : env.DB.prepare('INSERT OR REPLACE INTO photos VALUES (?, ?, ?, ?, ?, ?, ?)').bind(p.id, date, row.cleared, pic.photo, pic.marks, pic.hash, pic.auto),
-    env.DB.prepare('UPDATE plays SET photos = (SELECT COUNT(*) FROM photos WHERE player = ?1 AND date = ?2) WHERE player = ?1 AND date = ?2').bind(p.id, date),
-    env.DB.prepare('DELETE FROM photos WHERE date < ?').bind(addDays(dateAt(now), -KEEP_PHOTOS)),
+  if (undo || check) await env.DB.batch([
+    undo ? env.DB.prepare('DELETE FROM checks WHERE player = ? AND date = ? AND round >= ?').bind(p.id, date, t.cleared)
+      : env.DB.prepare('INSERT OR REPLACE INTO checks VALUES (?, ?, ?, ?, ?)').bind(p.id, date, row.cleared, check.marks, check.auto),
+    env.DB.prepare('UPDATE plays SET photos = (SELECT COUNT(*) FROM checks WHERE player = ?1 AND date = ?2) WHERE player = ?1 AND date = ?2').bind(p.id, date),
   ]);
   return state(env, meta, p, now, date);
 }
 
-/* ---------- photo of a hit: the marked darts must make the score ---------- */
-async function checkPhoto(env, body, score) {
-  const { photo, marks } = body;
-  if (typeof photo !== 'string' || photo.length > MAX_PHOTO || !/^\/9j\/[A-Za-z0-9+/]+=*$/.test(photo)) throw new Fail(400, "That photo didn't work. Take it again.");
+/* ---------- confirming a hit: the darts found in the player's photo must make the score. The photo itself stays on their phone. ---------- */
+function checkMarks({ marks, auto }, score) {
   if (!Array.isArray(marks) || marks.length < 1 || marks.length > 3 || !marks.every(m => Array.isArray(m) && m.length === 2 && m.every(v => Number.isFinite(v) && Math.abs(v) <= HALF))) throw new Fail(400, 'Mark where your darts landed.');
   if (!fits(marks, score)) throw new Fail(400, "The darts you marked don't make that score.");
-  const hash = await sha(photo);
-  if (await env.DB.prepare('SELECT 1 FROM photos WHERE hash = ?').bind(hash).first()) throw new Fail(400, 'That photo has been used before.');
-  return { photo, marks: JSON.stringify(marks.map(m => m.map(v => Math.round(v * 10) / 10))), hash, auto: body.auto === true ? 1 : 0 };
-}
-async function proof(env, meta, p, code, id, round, now) { // league mates only, and only for rounds the viewer has finished
-  const both = await env.DB.prepare('SELECT COUNT(*) n FROM members WHERE league = ?1 AND player IN (?2, ?3)').bind(code, p.id, id).first();
-  if (both.n !== (id === p.id ? 1 : 2)) throw new Fail(404, "You're not in that league.");
-  const date = dateAt(now), mine = await getPlay(env, p.id, date), limit = id === p.id ? N : mine?.cleared || 0;
-  const rounds = (await env.DB.prepare('SELECT round FROM photos WHERE player = ? AND date = ? AND round < ? ORDER BY round').bind(id, date, limit).all()).results.map(x => x.round);
-  if (!Number.isInteger(round)) return { rounds, limit };
-  if (!rounds.includes(round)) throw new Fail(404, 'No photo for that round.');
-  const x = await env.DB.prepare('SELECT img, marks, auto FROM photos WHERE player = ? AND date = ? AND round = ?').bind(id, date, round).first();
-  return { img: x.img, marks: JSON.parse(x.marks), auto: !!x.auto, target: (await daily(meta.seed, date))[round].sum };
+  return { marks: JSON.stringify(marks.map(m => m.map(v => Math.round(v * 10) / 10))), auto: auto === true ? 1 : 0 };
 }
 
 /* ---------- leaderboards ---------- */
 const ranked = (rows, key) => { let rank = 0; return rows.map((x, i) => { if (!i || key(x) !== key(rows[i - 1])) rank = i + 1; return { rank, ...x }; }); };
-const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: a photo for every hit
+const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: every hit was checked from a photo
 async function world(env, meta, p, date, confirmed) {
   const only = confirmed ? TRUE_ONLY : '';
   const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
@@ -280,7 +262,7 @@ async function api(req, env, url) {
   let body = {};
   if (req.method === 'POST') {
     const text = await req.text();
-    if (text.length > (url.pathname === '/api/visit' ? MAX_PHOTO + 2000 : 2000)) throw new Fail(413, 'Too much data.');
+    if (text.length > 2000) throw new Fail(413, 'Too much data.');
     try { body = JSON.parse(text || '{}'); } catch { throw new Fail(400, 'Bad request.'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'Bad request.');
   }
@@ -339,7 +321,7 @@ async function api(req, env, url) {
       const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
       if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
       const q = s => env.DB.prepare(s).bind(p.id);
-      await env.DB.batch([...['photos', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
+      await env.DB.batch([...['checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
         q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
       return { cookie: cookie('', 0) };
     }
@@ -362,7 +344,6 @@ async function api(req, env, url) {
       const token = random(24); await env.DB.prepare('INSERT INTO cameras VALUES (?, ?, ?)').bind(await sha(token), r.player, now + CAMERA_FOR).run();
       return { token };
     }
-    case 'GET proof': return proof(env, meta, await who(req, env), code, String(url.searchParams.get('id')), url.searchParams.has('round') ? +url.searchParams.get('round') : null, now);
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
     case 'GET league': return league(env, await who(req, env), code, now, confirmed);
     case 'POST league/new': {
@@ -389,10 +370,10 @@ async function api(req, env, url) {
   throw new Fail(404, 'Not found.');
 }
 
-// Nightly: clears old photos and expired security records, whether or not anyone is playing.
+// Nightly: clears expired security records, whether or not anyone is playing.
 async function tidyUp(env, now) {
-  await setup(env); const day = n => addDays(dateAt(now), -n), q = (s, ...v) => env.DB.prepare(s).bind(...v);
-  await env.DB.batch([q('DELETE FROM photos WHERE date < ?', day(KEEP_PHOTOS)), q('DELETE FROM signups WHERE date < ?', dateAt(now)), q('DELETE FROM tries WHERE slot < ?', Math.floor(now / 9e5) - 1),
+  await setup(env); const q = (s, ...v) => env.DB.prepare(s).bind(...v);
+  await env.DB.batch([q('DELETE FROM signups WHERE date < ?', dateAt(now)), q('DELETE FROM tries WHERE slot < ?', Math.floor(now / 9e5) - 1),
     q('DELETE FROM pairs WHERE expires < ?', now), q('DELETE FROM cameras WHERE expires < ?', now), q('DELETE FROM sessions WHERE expires < ?', now)]);
 }
 

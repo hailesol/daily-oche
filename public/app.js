@@ -173,8 +173,7 @@ $('frame').onclick=e=>{if($('markBtns').hidden||busy)return;
 $('clear').onclick=()=>{if(zoom)zoomTo(null);else{marks=[];auto=false;found=true}paint()};$('retake').onclick=aim;
 $('confirm').onclick=async()=>{if(fixing){const f=fixing,m=marks;shut();return f(m)}
   const n=claim;$('confirm').disabled=true;$('shotMsg').textContent='Saving…';
-  let photo,q=.75;do{photo=$('still').toDataURL('image/jpeg',q).split(',')[1];q-=.12}while(photo.length>280000&&q>.2);
-  const before=S.cleared;if(!await hit(n,{photo,marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
+  const before=S.cleared;if(!await hit(n,{marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
 $('noPhoto').onclick=async()=>{const n=claim;shut();await hit(n)};
 $('shotBack').onclick=()=>{if(fixing){const f=fixing;shut();return f(null)}shut();entry='';msg='';draw()};
 
@@ -227,12 +226,11 @@ async function seenBoard(b){
   else status(n===had&&b.change>2?"Something changed, but I still see the same darts. If I've missed one, fix it.":`${n} in, ${s} so far.`)}
 function photoOf(b){const c=canvas(PX),x=canvas(640);x.putImageData(new ImageData(new Uint8ClampedArray(b.pixels),640,640),0,0);c.drawImage(x.canvas,0,0,PX,PX);
   const im=c.getImageData(0,0,PX,PX);im.data.set(flatten(im.data,PX,b.h));c.putImageData(im,0,0);return c.canvas}
-function jpeg(c){let photo,q=.75;do{photo=c.toDataURL('image/jpeg',q).split(',')[1];q-=.12}while(photo.length>280000&&q>.2);return photo}
 async function score(b,byHand=false){
   if(sending||scored)return;sending=true;const s=sumOf(b.darts),i=S.cleared,isHit=s===S.targets[i].sum;scored=b.darts.length>0;done={darts:b.darts,at:Date.now()};
-  status('Saving…');let proof=isHit&&b.darts.length?{photo:jpeg(photoOf(b)),marks:b.darts,auto:!byHand}:{},good;
+  status('Saving…');let proof=isHit&&b.darts.length?{marks:b.darts,auto:!byHand}:{},good;
   while(!(good=await send('visit',{score:s,...proof},()=>`${s} went in from auto-score.`))){
-    if(lastErr===400&&proof.photo){proof={};continue} // the score still counts, as unconfirmed
+    if(lastErr===400&&proof.marks){proof={};continue} // the score still counts, as unconfirmed
     if(!$('live').open||lastErr&&lastErr<500)break;
     status(`Couldn't save ${s}. Hold on, trying again…`);await new Promise(r=>setTimeout(r,3000))}
   sending=false;eye?.again(); // look afresh: the darts may have come out while that was saving
@@ -265,19 +263,6 @@ setInterval(async()=>{ // follow the linked camera, and give up after twenty qui
   else if(S.visits>v&&S.date===d){const s=S.rounds[S.cleared].at(-1),g=s-S.targets[S.cleared].sum;msg=`${s} is ${Math.abs(g)} ${g<0?'short':'over'}. Go again.`}
   draw()},3000);
 
-/* ---- league mates' photos ---- */
-async function openAlbum(id,name){
-  const code=scope;$('albumHead').textContent=name;$('thumbs').replaceChildren();$('pic').hidden=true;$('picMarks').innerHTML='';$('albumMsg').textContent='Loading…';$('album').showModal();
-  try{const d=await call(`proof?code=${code}&id=${id}`);
-    if(!d.rounds.length){$('albumMsg').textContent=d.limit<N?"Nothing to see yet. A photo unlocks once you've finished that round yourself.":'No photos today.';return}
-    const show=async(r,b)=>{for(const x of $('thumbs').children)x.setAttribute('aria-pressed',x===b);
-      try{const q=await call(`proof?code=${code}&id=${id}&round=${r}`);if(b.getAttribute('aria-pressed')!=='true')return;$('pic').src='data:image/jpeg;base64,'+q.img;$('pic').hidden=false;$('picMarks').innerHTML=dots(q.marks);$('albumMsg').textContent=`Round ${r+1}, target ${q.target}: ${q.marks.map(m=>bed(...m)[0]).join(', ')}. ${q.auto?'Found automatically.':'Marked by hand.'}`}
-      catch(e){$('albumMsg').textContent=e.message}};
-    $('thumbs').replaceChildren(...d.rounds.map(r=>{const b=el('button',r+1);b.setAttribute('aria-label','Round '+(r+1));b.onclick=()=>show(r,b);return b}));
-    show(d.rounds[0],$('thumbs').children[0])}
-  catch(e){$('albumMsg').textContent=e.message}}
-$('albumClose').onclick=()=>$('album').close();
-
 /* ---- leaderboards and private leagues ---- */
 let leagues=[],scope='',week=false,asked=0,only=store.get('daily-oche-only')==='1'; // scope '' is everyone, '+' is the add screen, otherwise a league code
 function tabs(){
@@ -292,7 +277,7 @@ async function boards(){
     for(const b of $('view').children)b.setAttribute('aria-pressed',(b.dataset.w==='week')===week);
     $('boardHead').textContent=sc?d.name:'Today';
     $('rows').replaceChildren(...rows.map(x=>{const idle=!wk&&!x.cleared,li=el('li','',(x.bot?'bot ':'')+(x.me?'me ':'')+(!idle&&x.rank===1&&(!wk||x.points)?'first':'')),who=el('div','','who'),c=el('div','','sc');
-      if(sc&&!wk&&x.photos){const b=el('button',x.name);b.setAttribute('aria-label',`${x.name}, see photos`);b.onclick=()=>openAlbum(x.id,x.name);who.append(b)}else who.append(x.name);
+      who.append(x.name);
       if(x.bot)who.append(el('br'),el('small','Computer','tag'));
       else if(!wk&&x.cleared)who.append(x.photos>=x.cleared?el('small','Confirmed','yes'):el('small',x.photos?`Unconfirmed, ${x.cleared-x.photos} without a photo`:'Unconfirmed, no photos'));
       if(idle)c.append(el('small','Not started'));
