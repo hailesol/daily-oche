@@ -297,6 +297,7 @@ async function api(req, env, url) {
       return { salt: p?.salt || (await sha(meta.seed + ':salt:' + fold)).slice(0, 32) };
     }
     case 'POST join': {
+      if (body.agree !== true) throw new Fail(400, "Tick the box to say you're 16 or over and agree to the house rules.");
       const name = nameOf(body), salt = saltOf(body.salt), key = keyOf(body.key), code = spell(16), from = await address(req, meta, now);
       const seen = await env.DB.prepare('SELECT n FROM signups WHERE who = ?').bind(from).first();
       if (seen?.n >= ACCOUNTS_PER_DAY) throw new Fail(429, 'Too many new players from this connection today. Try again tomorrow.');
@@ -333,6 +334,14 @@ async function api(req, env, url) {
       const r = await env.DB.prepare('UPDATE players SET pass = ?, salt = ?, recover = ?, token = ? WHERE id = ? AND pass IS NULL').bind(await locked(salt, keyOf(body.key)), salt, await locked(salt, code), random(32), p.id).run();
       if (!r.meta.changes) throw new Fail(409, 'This player already has a password.');
       return { cookie: await signIn(env, p.id, now), recovery: code, ...await state(env, meta, { ...p, secure: 1 }, now, body.date) };
+    }
+    case 'POST delete': { // everything goes; leagues they set up pass to someone else in them
+      const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
+      if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
+      const q = s => env.DB.prepare(s).bind(p.id);
+      await env.DB.batch([...['photos', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
+        q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
+      return { cookie: cookie('', 0) };
     }
     case 'POST logout': { const c = cookieOf(req); if (c) await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(await sha(c)).run(); return { cookie: cookie('', 0) }; }
     case 'GET state': return state(env, meta, await who(req, env), now, url.searchParams.get('date'));
@@ -380,7 +389,15 @@ async function api(req, env, url) {
   throw new Fail(404, 'Not found.');
 }
 
+// Nightly: clears old photos and expired security records, whether or not anyone is playing.
+async function tidyUp(env, now) {
+  await setup(env); const day = n => addDays(dateAt(now), -n), q = (s, ...v) => env.DB.prepare(s).bind(...v);
+  await env.DB.batch([q('DELETE FROM photos WHERE date < ?', day(KEEP_PHOTOS)), q('DELETE FROM signups WHERE date < ?', dateAt(now)), q('DELETE FROM tries WHERE slot < ?', Math.floor(now / 9e5) - 1),
+    q('DELETE FROM pairs WHERE expires < ?', now), q('DELETE FROM cameras WHERE expires < ?', now), q('DELETE FROM sessions WHERE expires < ?', now)]);
+}
+
 export default {
+  async scheduled(event, env) { await tidyUp(env, Date.now()); },
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });

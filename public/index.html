@@ -21,6 +21,7 @@
       <div id="nameRow"><label for="nick" id="nickLabel">Nickname</label><input id="nick" name="username" maxlength="18" autocomplete="username" autocapitalize="none" spellcheck="false" required></div>
       <div id="codeRow" hidden><label for="recover">Recovery code</label><input id="recover" maxlength="24" autocomplete="off" autocapitalize="characters" spellcheck="false"></div>
       <div id="passRow"><label for="pass" id="passLabel">Password</label><div class="field"><input id="pass" name="password" type="password" minlength="8" maxlength="200" autocomplete="new-password" required><button type="button" id="peek" aria-pressed="false">Show</button></div></div>
+      <label id="agreeRow"><input type="checkbox" id="agree"><span>I'm 16 or over and agree to the <a href="/privacy.html#rules" target="_blank" rel="noopener">house rules</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a> says what's kept.</span></label>
       <p id="nameMsg" role="alert"></p>
       <button class="go" id="play">Create account and play</button><button type="button" class="quiet" id="forgot" hidden>Forgotten your password?</button><button type="button" class="quiet" id="nameBack" hidden>Cancel</button></form>
   </div>
@@ -77,6 +78,7 @@
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
   </ol>
   <p class="small">30 darts is a perfect day. New targets arrive at midnight, UK time. Darts are spotted on your phone by the <a href="https://github.com/Zaybrah/knurl" rel="noopener">Knurl</a> model, trained on the <a href="https://dx.doi.org/10.21227/05e7-xs69" rel="noopener">DeepDarts dataset</a> by William McNally (CC BY 4.0).</p>
+  <p id="legal"><a href="/privacy.html">Privacy</a><a href="/privacy.html#rules">House rules</a><button class="quiet" id="erase">Delete my account</button></p>
 </section>
 </main>
 
@@ -124,6 +126,9 @@
 </dialog>
 
 <dialog id="saved" aria-labelledby="savedHead"><h2 id="savedHead">Save your recovery code</h2><p>If you forget your password, this is the only way back in. Screenshot it or keep it somewhere safe.</p><p id="savedCode"></p><div class="pair"><button id="savedCopy">Copy</button><button class="go" id="savedOk">I've saved it</button></div></dialog>
+
+<dialog id="gone" aria-labelledby="goneHead"><h2 id="goneHead">Delete your account?</h2><p>This removes your nickname, scores, photos and league places. It can't be undone.</p>
+  <form id="goneForm"><div id="gonePass"><label for="gonePw">Enter your password to confirm</label><input id="gonePw" type="password" autocomplete="current-password"></div><p id="goneMsg" role="alert"></p><div class="pair"><button type="button" id="goneNo">Keep it</button><button class="go" id="goneYes">Delete it</button></div></form></dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>
 <script type="module" src="app.js"></script>

@@ -30,6 +30,9 @@ input::placeholder{color:#7d6a58;font-weight:400}label{font-weight:600}
 #nameForm{display:grid;gap:10px;margin-top:14px}#nameMsg:empty{display:none}#nameMsg{font-weight:600}
 #which{display:grid;grid-template-columns:1fr 1fr;background:var(--deep);border-radius:12px;padding:4px;margin-top:18px}#which button{background:none;font-size:21px;min-height:44px;border-radius:9px}#which [aria-pressed=true]{background:var(--chalk);color:var(--ink)}
 #nameForm label{display:block;margin-bottom:5px}#nameForm .field{margin:0}#peek{font-size:19px;background:var(--deep);min-height:52px}#recover{text-transform:uppercase}
+#nameForm #agreeRow{display:grid;grid-template-columns:28px 1fr;gap:10px;align-items:start;font-weight:400;font-size:15px;margin:2px 0}#agree{width:26px;height:26px;margin:0;accent-color:var(--hot)}
+#legal{display:flex;flex-wrap:wrap;align-items:center;gap:4px 20px;margin-top:18px}#legal a{font-weight:600;text-underline-offset:4px;padding:10px 0}#legal button{padding-inline:0}
+#gone{border-radius:16px;padding:22px 18px 18px;width:min(92vw,400px)}#gone p{margin:12px 0}#gone label{display:block;margin-bottom:6px}#goneMsg{font-weight:600}#goneMsg:empty{display:none}#gone .pair{margin-top:14px}
 #saved{border-radius:16px;padding:22px 18px 18px;width:min(92vw,400px)}#saved p{margin:12px 0}#savedCode{font:600 21px/1.4 ui-monospace,Menlo,Consolas,monospace;background:var(--chalk);color:var(--ink);border-radius:10px;padding:12px 6px;text-align:center;user-select:all;-webkit-user-select:all}
 #secureMe{background:var(--red);border-radius:14px;padding:14px;margin-bottom:14px}#secureMe button{width:100%;margin-top:10px}
 #play{min-height:58px;font-size:27px}

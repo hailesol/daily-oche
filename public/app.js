@@ -327,7 +327,7 @@ let mode='join';
 const MODES={join:{go:'Create account and play',pass:'Choose a password, 8 characters or more'},login:{go:'Log in',pass:'Password'},reset:{go:'Set new password',pass:'Choose a new password',hint:'Enter your nickname and the recovery code you saved when you signed up.'},rename:{go:'Save name'},secure:{go:'Set password',pass:'Choose a password, 8 characters or more'}};
 function form(m){mode=m;const x=MODES[m],pw=m!=='rename';editing=m==='rename'||m==='secure';
   $('which').hidden=editing||m==='reset';for(const b of $('which').children)b.setAttribute('aria-pressed',b.dataset.m===m);
-  $('nameRow').hidden=m==='secure';$('nick').required=m!=='secure';$('codeRow').hidden=m!=='reset';$('recover').required=m==='reset';$('passRow').hidden=!pw;$('pass').required=pw;$('pass').minLength=m==='login'?1:8;
+  $('nameRow').hidden=m==='secure';$('nick').required=m!=='secure';$('codeRow').hidden=m!=='reset';$('recover').required=m==='reset';$('passRow').hidden=!pw;$('agreeRow').hidden=m!=='join';$('agree').required=m==='join';$('pass').required=pw;$('pass').minLength=m==='login'?1:8;
   $('pass').autocomplete=m==='login'?'current-password':'new-password';$('pass').value='';$('passLabel').textContent=x.pass||'';$('play').textContent=x.go;$('formHint').hidden=!x.hint;$('formHint').textContent=x.hint||'';
   $('forgot').hidden=m!=='login';$('nameBack').hidden=!editing&&m!=='reset';$('pitch').hidden=m!=='join';$('nameMsg').textContent='';if(editing)$('nick').value=S.name;draw();if(editing)scrollTo(0,0)}
 $('which').onclick=e=>{const m=e.target.dataset.m;if(m)form(m)};
@@ -341,12 +341,16 @@ $('nameForm').onsubmit=async e=>{e.preventDefault();if($('play').disabled)return
   try{let d;
     if(m==='rename')d=await call('player',{name,date:S.date});
     else{const salt=m==='login'?(await call('salt',{name})).salt:newSalt(),key=await stretch(pass,salt);
-      d=await call({join:'join',login:'login',reset:'reset',secure:'password'}[m],{name,key,salt,...(m==='reset'?{recovery:$('recover').value}:{}),...(S?{date:S.date}:{})});
+      d=await call({join:'join',login:'login',reset:'reset',secure:'password'}[m],{name,key,salt,...(m==='join'?{agree:$('agree').checked}:{}),...(m==='reset'?{recovery:$('recover').value}:{}),...(S?{date:S.date}:{})});
       try{localStorage.removeItem(KEY)}catch{}delete mem[KEY]}
     const code=d.recovery;delete d.recovery;take(d);editing=false;$('pass').value=$('recover').value='';if($('pass').type==='text')$('peek').click();if(m==='rename')toast('Name saved');
     if(code)await keepCode(code);msg='';entry='';draw();scrollTo(0,0);setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards()}
   catch(x){say(x.message);if(m==='join'&&/taken/.test(x.message)&&/log in/.test(x.message)){form('login');say('That name already has an account. If it is yours, enter your password.')}}
   $('play').disabled=false;$('play').textContent=MODES[mode].go};
+$('erase').onclick=()=>{$('gonePass').hidden=!S.secure;$('gonePw').required=S.secure;$('gonePw').value='';$('goneMsg').textContent='';$('gone').showModal()};$('goneNo').onclick=()=>$('gone').close();
+$('goneForm').onsubmit=async e=>{e.preventDefault();$('goneYes').disabled=true;$('goneMsg').textContent='';
+  try{await call('delete',S.secure?{key:await stretch($('gonePw').value,(await call('salt',{name:S.name})).salt)}:{});try{for(const k of [KEY,'daily-oche-been','daily-oche-only','daily-oche-voice'])localStorage.removeItem(k)}catch{}location.replace('/')}
+  catch(x){$('goneMsg').textContent=x.message}$('goneYes').disabled=false};
 $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
   try{await call('logout',{});try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
 $('share').onclick=()=>{const sq=r=>cost(r)<=9?'🟩':cost(r)<=18?'🟨':'🟥';share(`The Daily Oche, day ${S.day}: ${spent()} darts\n${S.rounds.map(sq).join('')}`,location.origin)};
