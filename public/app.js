@@ -79,7 +79,7 @@ function draw(){
   if(!on)return;
   if(p&&!fin){
     const i=S.cleared,l=S.legs[i],n=S.left,way=finish(n);
-    $('day').textContent=titled();$('back').hidden=!!camKey;$('thrown').textContent=`${spent()} darts`;
+    $('day').textContent=S.past?dayName(S.date,S.date.slice(0,4)===S.today.slice(0,4)?{weekday:'short',day:'numeric',month:'short'}:{day:'numeric',month:'short',year:'2-digit'}):titled();$('back').hidden=!!camKey;$('thrown').textContent=`${spent()} darts`;
     $('strip').innerHTML=Array.from({length:N},(_,k)=>`<li class="${k<i?(photographed(k)?'done':'loose'):k===i?'now':''}">${k<i?S.legs[k].darts:k+1}</li>`).join('');
     $('roundNo').textContent=n===l.start?`Leg ${i+1} of ${N}`:`Leg ${i+1} of ${N}, from ${l.start}`;$('target').textContent=n;
     $('route').innerHTML=way?way.map(b=>`<li>${plain(b)}</li>`).join(''):'<li>No finish from here</li>';
@@ -271,7 +271,7 @@ async function score(b,byHand=false){
   if(!good){scored=false;drawLive();return status(msg)}
   lastIn={...b,off:b.darts.length?off:0};setTimeout(()=>{if($('live').open)drawLive()},20500);drawLive();$('liveInfo').classList.toggle('hit',isHit);
   if(isHit){const d=S.legs[i].darts;buzz([40,60,90]);status(S.done?`That's all ten, in ${spent()} darts.`:`${s} checked out in ${d} darts. Next, ${S.left}.`);legCall(i);setTimeout(()=>$('liveInfo').classList.remove('hit'),2500)}
-  else{status(told(s,was));say(b.darts.length>=3||was-s<2?null:s,wants())}}
+  else{status(told(s,was));say(n>=3||was-s<2?null:s,wants())}}
 $('liveMiss').onclick=async()=>{off++;const b=inBoard?.darts.length?inBoard:peak;
   if(b){drawLive();return judge(b)}
   if(off<3){drawLive();return status(`${off} off the board.`)}

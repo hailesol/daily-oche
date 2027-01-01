@@ -3,8 +3,8 @@ import { fewest } from './rules.js';
 export const IMPOSSIBLE = [163, 166, 169, 172, 173, 175, 176, 178, 179];
 export const GAMES = {
   501: { name: '501', max: 6, min: 1, say: 'Race down to zero, finishing on a double.' },
-  killer: { name: 'Killer', max: 8, min: 2, say: "Hit your own double to become a killer. Then take everyone else's lives." },
-  clock: { name: 'Around the Clock', max: 6, min: 1, say: 'Hit 1 to 20 in order, then the bull. First one there wins.' },
+  killer: { name: 'Killer', max: 8, min: 2, say: "Hit your double, then take everyone else's lives." },
+  clock: { name: 'Around the Clock', max: 6, min: 1, say: 'Hit 1 to 20 in order, then the bull.' },
 };
 const need = n => fewest(n) ? ['r' + n] : [];
 
