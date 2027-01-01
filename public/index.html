@@ -26,7 +26,7 @@
       <label id="agreeRow"><input type="checkbox" id="agree"><span>I'm 16 or over and agree to the <a href="/privacy.html#rules" target="_blank" rel="noopener">house rules</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a> says what's kept.</span></label>
       <p id="nameMsg" role="alert"></p>
       <button class="go" id="play">Create account and play</button><button type="button" class="quiet" id="forgot" hidden>Forgotten your password?</button><button type="button" class="quiet" id="nameBack" hidden>Cancel</button></form>
-    <button type="button" id="guest">Just play 501, Killer or Around the Clock</button>
+    <button type="button" id="guest">Just play 501, Killer and more</button>
   </div>
 </section>
 
@@ -40,7 +40,7 @@
     <section><h2>Your week</h2><p class="aside" id="streak"></p><ol id="week"></ol></section>
     <section><h2>Today's board</h2><button class="quiet aside" id="hTable">See all</button><ol id="hRows"></ol></section>
     <section><h2>Past challenges</h2><button class="quiet aside" id="hAll">Calendar</button><p id="hFree"></p><div id="hPast"></div></section>
-    <section><h2>On your own board</h2><button class="quiet aside" id="hGames">All games</button><div id="hLocal"><button data-k="501"><b>501</b></button><button data-k="killer"><b>Killer</b></button><button data-k="clock"><b>Clock</b></button></div></section>
+    <section><h2>Play now</h2><button class="quiet aside" id="hGames">All games</button><div id="hLocal"><button data-k="501"><b>501</b></button><button data-k="killer"><b>Killer</b></button><button data-k="clock"><b>Clock</b></button></div><button id="hLobby">Play friends online</button></section>
     <section><h2>Private leagues</h2><div id="hLeagues"></div></section>
   </div>
 </section>
@@ -84,32 +84,52 @@
 <section id="games" class="page" hidden>
   <h2>Games</h2>
   <button class="tile day" id="tile-day"><span><b>Today's ten</b><small></small></span></button>
+  <button class="tile o" id="tile-lobby"><span><b>Play friends online</b><small></small></span></button>
   <div class="tiles">
     <button class="tile x" id="tile-501"><b>501</b><small></small></button>
     <button class="tile k" id="tile-killer"><b>Killer</b><small></small></button>
     <button class="tile c" id="tile-clock"><b>Around the Clock</b><small></small></button>
-    <button class="tile p" id="tile-past"><b>Past challenges</b><small></small></button>
+    <button class="tile t" id="tile-ten"><b>Random ten</b><small></small></button>
   </div>
-  <p class="small">501, Killer and Around the Clock are for everyone round the board, passing one phone. They need no account or signal, and stay on this phone.</p>
+  <button class="tile p" id="tile-past"><span><b>Past challenges</b><small></small></span></button>
+  <p class="small">In the four small games you can play mates round the same board, or the computer. They need no account or signal.</p>
 </section>
 
 <section id="setup" class="page" hidden>
   <button class="up" id="setBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
   <h2 id="setName"></h2><p id="setSay"></p>
-  <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><button type="button" id="setAdd">Add a player</button><div id="setOptions"></div><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
+  <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><div class="pair"><button type="button" id="setAdd">Add a player</button><button type="button" id="setBot">Add the computer</button></div><div id="setOptions"></div><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
+</section>
+
+<section id="lobby" class="page" hidden>
+  <button class="up" id="lobBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
+  <div id="lobOut"><h2>Play friends online</h2><p>Everyone joins on their own phone, at their own board. Build a playlist and the most legs won takes it, or race through a random ten.</p>
+    <button class="go" id="lobNew">Start a lobby</button>
+    <form id="lobForm"><label for="lobEnter">Got a code from a mate?</label><div class="row"><input id="lobEnter" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC234"><button>Join</button></div></form><p id="lobMsg" role="status"></p></div>
+  <p id="lobWait" hidden>Opening the lobby…</p>
+  <div id="lobIn" hidden>
+    <div id="lobTop"><div><h2>Your lobby</h2><p>Code <b id="lobCode"></b></p></div><button id="lobInvite">Invite</button></div>
+    <div id="lobBusy" hidden><p>A match is being played.</p><button id="lobWatch">Go to it</button></div>
+    <ul id="lobWho"></ul><button id="lobBot">Add the computer</button>
+    <h3>What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-ten="0">Playlist</button><button data-ten="1">Random ten</button></div>
+    <ol id="lobList"></ol><div id="lobAdd"><button data-k="501">Add 501</button><button data-k="killer">Add Killer</button><button data-k="clock">Add Clock</button></div>
+    <p id="lobTen" hidden>Ten new starting numbers, picked when you start. It's played on its own, so it can't go in a playlist.</p>
+    <p class="small" id="lobSum"></p><button class="go" id="lobGo">Start the match</button><p id="lobHold" role="status"></p><button class="quiet" id="lobLeave">Leave the lobby</button>
+  </div>
 </section>
 
 <section id="local" hidden>
   <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button class="quiet" id="locUndo">Undo</button></div></header>
+  <div id="lobAway" role="status" hidden><p id="lobAwaySay"></p><button id="lobSkip"></button></div>
   <div id="locPlay">
     <div id="p-501" hidden><ol id="x-scores"></ol>
       <div id="x-stage"><div><p id="x-who"></p><p id="x-left"></p><ul id="x-way" aria-label="Suggested finish"></ul></div><div id="x-board"></div></div>
       <div id="x-pad"><div class="read"><p id="x-msg" role="status"></p><output id="x-entry"></output></div><button id="x-out"></button><div id="x-keys" class="keys"></div></div></div>
-    <div id="p-killer" hidden><div class="turn"><p class="big" id="k-who"></p><p id="k-say"></p></div><div id="k-rows"></div><div class="foot"><div id="k-dots"></div><div class="pair"><button id="k-miss">Miss</button><button id="k-end">End turn</button></div></div></div>
+    <div id="p-killer" hidden><div class="turn"><p class="big" id="k-who"></p><p id="k-say"></p></div><div id="k-rows"></div><div class="foot" id="k-foot"><div id="k-dots"></div><div class="pair"><button id="k-miss">Miss</button><button id="k-end">End turn</button></div></div></div>
     <div id="p-clock" hidden><div class="turn"><p class="big" id="c-who"></p><p id="c-tot"></p></div><div id="c-stage"><p id="c-num"></p><div id="c-board"></div></div><ol id="c-rows"></ol>
-      <div class="foot"><div id="c-dots"></div><button class="go" id="c-hit"></button><div class="pair" id="c-more"><button id="c-dbl">Double</button><button id="c-tre">Treble</button></div><button id="c-miss">Miss</button></div></div>
+      <div class="foot" id="c-foot"><div id="c-dots"></div><button class="go" id="c-hit"></button><div class="pair" id="c-more"><button id="c-dbl">Double</button><button id="c-tre">Treble</button></div><button id="c-miss">Miss</button></div></div>
   </div>
-  <div id="won" hidden><div class="rays" aria-hidden="true"></div><p id="wonTop"></p><p id="wonName"></p><p id="wonSub"></p><ol id="wonRows"></ol><button class="go" id="wonAgain">Play again</button><div class="pair"><button id="wonMenu">Games</button><button id="wonShare">Share it</button></div><button class="quiet" id="wonUndo">That last dart was wrong</button></div>
+  <div id="won" hidden><div class="rays" aria-hidden="true"></div><p id="wonTop"></p><p id="wonName"></p><p id="wonSub"></p><ol id="wonRows"></ol><div id="wonNet" hidden><button class="go" id="wonNext"></button><button id="wonRoom">Call it a draw</button><p id="wonWait" role="status"></p><button class="quiet" id="wonLeave">Leave</button></div><button class="go" id="wonAgain">Play again</button><div class="pair"><button id="wonMenu">Games</button><button id="wonShare">Share it</button></div><button class="quiet" id="wonUndo">That last dart was wrong</button></div>
 </section>
 
 <section id="days" class="page" hidden>
@@ -145,6 +165,7 @@
 </section>
 </main>
 
+<p id="lobNet" role="status" hidden>Reconnecting to your lobby…</p>
 <nav id="nav" hidden aria-label="Main">
   <button data-v="home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>Home</button>
   <button data-v="games"><svg viewBox="0 0 24 24"><path d="M3.500 3.500h7v7h-7zM13.500 3.500h7v7h-7zM3.500 13.500h7v7h-7zM13.500 13.500h7v7h-7z"/></svg>Games</button>

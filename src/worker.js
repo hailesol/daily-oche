@@ -1,7 +1,9 @@
 // The Oche: every rule that matters is enforced here, never in the page.
 import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from 'obscenity';
 import { fewest, fitsOut, HALF } from '../public/rules.js';
+import { BANDS } from '../public/games.js';
 import { fromApple } from './apple.js';
+export { Lobby } from './lobby.js';
 
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
@@ -11,7 +13,6 @@ const PAIR_FOR = 10 * 60_000, CAMERA_FOR = 12 * 3600_000; // a camera code lasts
 const CAMERA_MAY = ['GET state', 'POST visit', 'POST undo'];
 const MAX_LEAGUES = 10, MAX_MEMBERS = 100;
 const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
-const BANDS = [[20, 40], [32, 60], [41, 80], [61, 90], [81, 100], [81, 110], [101, 120], [111, 130], [121, 150], [141, 170]]; // each leg starts on a random number from its band
 const N = BANDS.length;
 const FIRST = '2026-01-01';  // past challenges go back to here; the ones before launch fill the calendar
 const FREE = 3;              // past challenges a day without Pro
@@ -423,6 +424,20 @@ async function api(req, env, url) {
       const token = random(24); await env.DB.prepare('INSERT INTO cameras VALUES (?, ?, ?)').bind(await sha(token), r.player, now + CAMERA_FOR).run();
       return { token };
     }
+    case 'POST lobby': { // a new room, 40 a day at most
+      const p = await who(req, env), day = dateAt(now), k = 'lobby:' + p.id, had = await env.DB.prepare('SELECT date, n FROM signups WHERE who = ?').bind(k).first();
+      if (had?.date === day && had.n >= 40) throw new Fail(429, "That's enough lobbies for today.");
+      await env.DB.prepare('INSERT INTO signups VALUES (?1, ?2, 1) ON CONFLICT (who) DO UPDATE SET n = CASE WHEN date = ?2 THEN n + 1 ELSE 1 END, date = ?2').bind(k, day).run();
+      for (let i = 0; i < 5; i++) { const c = spell(6), got = await env.LOBBY.get(env.LOBBY.idFromName(c)).open(c, { id: p.id, name: p.name }); if (got) return { code: c, ...got }; }
+      throw new Fail(503, 'Try again in a moment.');
+    }
+    case 'POST lobby/join': {
+      const p = await who(req, env), c = tidy(body.code), missed = await guard(env, meta, req, 'lobby', now);
+      const got = /^[A-Z0-9]{6}$/.test(c) ? await env.LOBBY.get(env.LOBBY.idFromName(c)).enter({ id: p.id, name: p.name }) : null;
+      if (!got) { await missed(); throw new Fail(404, 'No lobby has that code. It may have closed.'); }
+      if (got.full) throw new Fail(409, 'That lobby is full.');
+      return { code: c, ...got };
+    }
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
     case 'GET league': return league(env, await member(req, env), code, now, confirmed);
     case 'POST league/new': {
@@ -462,6 +477,11 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    if (url.pathname === '/api/lobby/live') { // the live connection to a room, opened with a one-time ticket
+      const c = tidy(url.searchParams.get('code'));
+      if (req.headers.get('upgrade') !== 'websocket' || !/^[A-Z0-9]{6}$/.test(c)) return json({ error: 'Not allowed.' }, 403);
+      return env.LOBBY.get(env.LOBBY.idFromName(c)).fetch(req);
+    }
     if (req.method === 'POST' && req.headers.get('origin') && req.headers.get('origin') !== url.origin) return json({ error: 'Not allowed.' }, 403);
     try { const { cookie: set, ...data } = await api(req, env, url), res = json(data); if (set) res.headers.set('set-cookie', set); return res; }
     catch (e) {
