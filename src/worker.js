@@ -1,5 +1,5 @@
 // The Daily Oche: every rule that matters is enforced here, never in the page.
-import { fits, HALF } from '../public/rules.js';
+import { fewest, fitsOut, HALF } from '../public/rules.js';
 
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
@@ -9,8 +9,8 @@ const PAIR_FOR = 10 * 60_000, CAMERA_FOR = 12 * 3600_000; // a camera code lasts
 const CAMERA_MAY = ['GET state', 'POST visit', 'POST undo'];
 const MAX_LEAGUES = 10, MAX_MEMBERS = 100;
 const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
-const SHAPES = ['SSS', 'SSS', 'SSS', 'DSS', 'TSS', 'TSS', 'TSD', 'TTS', 'TTS', 'TTD'];
-const N = SHAPES.length;
+const BANDS = [[20, 40], [32, 60], [41, 80], [61, 90], [81, 100], [81, 110], [101, 120], [111, 130], [121, 150], [141, 170]]; // each leg starts on a random number from its band
+const N = BANDS.length;
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
@@ -18,7 +18,10 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS plays (player TEXT NOT NULL, date TEXT NOT NULL, v TEXT NOT NULL DEFAULT '[]', cleared INTEGER NOT NULL DEFAULT 0, darts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, prev INTEGER NOT NULL DEFAULT 0, fix INTEGER NOT NULL DEFAULT 0, photos INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date))`,
   `DROP TABLE IF EXISTS photos`, // earlier versions kept pictures; now only where the darts landed is kept
   `CREATE TABLE IF NOT EXISTS checks (player TEXT NOT NULL, date TEXT NOT NULL, round INTEGER NOT NULL, marks TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, round))`,
-  `CREATE INDEX IF NOT EXISTS plays_board ON plays (date, cleared DESC, darts)`,
+  // plays and checks hold results from the first version of the game, which had different rules
+  `CREATE TABLE IF NOT EXISTS games (player TEXT NOT NULL, date TEXT NOT NULL, v TEXT NOT NULL DEFAULT '[]', cleared INTEGER NOT NULL DEFAULT 0, darts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, prev INTEGER NOT NULL DEFAULT 0, fix INTEGER NOT NULL DEFAULT 0, photos INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date))`,
+  `CREATE TABLE IF NOT EXISTS outs (player TEXT NOT NULL, date TEXT NOT NULL, leg INTEGER NOT NULL, marks TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, leg))`,
+  `CREATE INDEX IF NOT EXISTS games_board ON games (date, cleared DESC, darts)`,
   `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (league TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (league, player))`,
   `CREATE INDEX IF NOT EXISTS members_player ON members (player)`,
@@ -55,30 +58,28 @@ function setup(env) {
   })().catch(e => { boot = undefined; throw e; });
 }
 
-/* ---------- the day's ten targets: the secret seed means nobody can work out tomorrow's ---------- */
-const worth = b => ({ S: 1, D: 2, T: 3 })[b[0]] * +b.slice(1);
+/* ---------- the day's ten starting numbers: the secret seed means nobody can work out tomorrow's ---------- */
+const dice = async text => { let h = parseInt((await sha(text)).slice(0, 8), 16);
+  return () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; };
 export async function daily(seed, date) {
-  let h = parseInt((await sha(seed + ':' + date)).slice(0, 8), 16);
-  const r = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  const n = (a, b) => a + Math.floor(r() * (b - a + 1)), seen = new Set(), out = [];
-  for (const shape of SHAPES) {
-    let route, sum;
-    do { route = [...shape].map(k => k + (k === 'T' ? n(15, 20) : n(1, 20))); sum = route.reduce((a, b) => a + worth(b), 0); } while (seen.has(sum) || sum < 15);
-    seen.add(sum); out.push({ route, sum });
-  }
+  const r = await dice(seed + ':legs:' + date), out = [];
+  for (const [a, b] of BANDS) { let n; do n = a + Math.floor(r() * (b - a + 1)); while (!fewest(n) || out.includes(n)); out.push(n); }
   return out;
 }
 
 /* ---------- computer players: always labelled, never given a place, never counted as players ---------- */
-const BOTS = [['The Machine', .62], ['Treble Trouble', .5], ['Steady Eddie Bot', .42], ['Robo Oche', .36], ['Bullseye Bot', .31], ['Shanghai Sam 3000', .27], ['Checkout Chip', .23], ['The Pub Regular', .19], ['Wire Finder', .16], ['Bounce-Out Bot', .13]];
+const BOTS = [['The Machine', 88, .8], ['Treble Trouble', 76, .62], ['Steady Eddie Bot', 66, .5], ['Robo Oche', 60, .42], ['Bullseye Bot', 54, .36], ['Shanghai Sam 3000', 49, .31], ['Checkout Chip', 45, .3], ['The Pub Regular', 41, .23], ['Wire Finder', 36, .18], ['Bounce-Out Bot', 31, .14]]; // usual visit, chance of an easy double in a visit
 const BOTS_UNTIL = 30; // they step aside once this many real people have played that day
 async function bots(seed, date) {
-  let h = parseInt((await sha(seed + ':bots:' + date)).slice(0, 8), 16);
-  const r = () => { h = h + 0x6D2B79F5 | 0; let t = Math.imul(h ^ h >>> 15, 1 | h); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
-  return BOTS.map(([name, skill]) => {
-    let visits = 0; // the chance of hitting falls as the rounds get harder
-    for (let i = 0; i < N; i++) { const p = skill * (1.15 - .06 * i); let n = 1; while (n < 25 && r() > p) n++; visits += n; }
-    return { bot: true, name, cleared: N, darts: 3 * visits };
+  const r = await dice(seed + ':bots2:' + date), T = await daily(seed, date);
+  return BOTS.map(([name, usual, skill]) => {
+    let darts = 0;
+    for (let left of T) for (let v = 1; ; v++) {
+      const least = fewest(left), p = least && skill * (left <= 40 ? 1 : left <= 80 ? .6 : left <= 120 ? .32 : .12);
+      if (p && r() < p || v >= 20) { darts += Math.max(least, 1 + Math.floor(r() * 3)); break; }
+      darts += 3; const s = Math.round(usual * (.5 + r())); if (left - s >= 32) left -= s; else if (left > 40) left = [40, 36, 32, 24, 16][Math.floor(r() * 5)];
+    }
+    return { bot: true, name, cleared: N, darts };
   });
 }
 
@@ -128,10 +129,16 @@ function nameOf(body) {
 const taken = e => { if (/UNIQUE/i.test(String(e))) throw new Fail(409, 'That name is taken. Try another.'); throw e; };
 
 /* ---------- a player's game ---------- */
-const tally = (visits, T) => { // flat list of totals -> rounds
-  const rounds = [[]]; let c = 0;
-  for (const x of visits) { rounds[c].push(x); if (x === T[c].sum) { c++; if (c < N) rounds.push([]); } }
-  return { rounds, cleared: c, darts: 3 * rounds.slice(0, c).reduce((a, r) => a + r.length, 0) };
+// A visit is [score, darts, 1 if it checked out]. Going past zero, leaving 1, or reaching zero without a double is a bust: the darts count, the score doesn't.
+const tally = (visits, T) => {
+  const legs = [{ start: T[0], left: T[0], darts: 0, scores: [] }];
+  for (const [s, d, out] of visits) {
+    const l = legs.at(-1), bust = !out && l.left - s < 2; l.darts += d; l.scores.push({ s, bust });
+    if (out) { l.left = 0; if (legs.length < N) legs.push({ start: T[legs.length], left: T[legs.length], darts: 0, scores: [] }); else legs.done = true; }
+    else if (!bust) l.left -= s;
+  }
+  const done = !!legs.done, cleared = done ? N : legs.length - 1, sum = l => l.reduce((a, x) => a + x.darts, 0);
+  return { legs: [...legs], cleared, done, darts: sum(legs.slice(0, cleared)), thrown: sum(legs) };
 };
 function openDate(asked, now) { // today, or yesterday for a short while after midnight
   const t = dateAt(now);
@@ -139,21 +146,21 @@ function openDate(asked, now) { // today, or yesterday for a short while after m
   if (asked === addDays(t, -1) && sinceMidnight(now) < GRACE) return { date: asked, late: true };
   throw new Fail(410, 'That day has closed.');
 }
-const getPlay = (env, id, date) => env.DB.prepare('SELECT * FROM plays WHERE player = ? AND date = ?').bind(id, date).first();
+const getPlay = (env, id, date) => env.DB.prepare('SELECT * FROM games WHERE player = ? AND date = ?').bind(id, date).first();
 
 async function state(env, meta, p, now, asked) {
   let { date, late } = openDate(asked, now), row = await getPlay(env, p.id, date);
   if (late && (!row || row.done)) { date = dateAt(now); row = await getPlay(env, p.id, date); }
   const T = await daily(meta.seed, date), visits = row ? JSON.parse(row.v) : [], t = tally(visits, T);
-  const past = (await env.DB.prepare('SELECT date, darts FROM plays WHERE player = ? AND done = 1 ORDER BY date DESC').bind(p.id).all()).results;
-  const photos = row?.photos ? (await env.DB.prepare('SELECT round FROM checks WHERE player = ? AND date = ?').bind(p.id, date).all()).results.map(x => x.round) : [];
+  const past = (await env.DB.prepare('SELECT date, darts FROM games WHERE player = ? AND done = 1 ORDER BY date DESC').bind(p.id).all()).results;
+  const photos = row?.photos ? (await env.DB.prepare('SELECT leg FROM outs WHERE player = ? AND date = ?').bind(p.id, date).all()).results.map(x => x.leg) : [];
   const has = new Set(past.map(x => x.date)); let d = dateAt(now), streak = 0;
   if (!has.has(d)) d = addDays(d, -1);
   while (has.has(d)) { streak++; d = addDays(d, -1); }
   return {
     name: p.name, secure: !!p.secure, date, day: Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1,
-    targets: T.slice(0, t.cleared + 1), // later targets are not sent until they are reached
-    rounds: t.rounds, cleared: t.cleared, visits: visits.length, photos, done: t.cleared === N,
+    legs: t.legs, // later starting numbers are not sent until they are reached
+    left: t.legs.at(-1).left, thrown: t.thrown, cleared: t.cleared, visits: visits.length, photos, done: t.done,
     undo: row?.fix && !row.done ? Math.max(0, row.last + FIX - now) : 0,
     next: 864e5 - sinceMidnight(now),
     stats: { played: past.length, best: past.length ? Math.min(...past.map(x => x.darts)) : null, average: past.length ? Math.round(past.reduce((a, x) => a + x.darts, 0) / past.length) : null, streak },
@@ -166,7 +173,7 @@ async function visit(env, meta, p, body, now, undo) {
   let row = await getPlay(env, p.id, date);
   if (!row) {
     if (late) throw new Fail(410, 'That day has closed.');
-    await env.DB.prepare('INSERT OR IGNORE INTO plays (player, date) VALUES (?, ?)').bind(p.id, date).run();
+    await env.DB.prepare('INSERT OR IGNORE INTO games (player, date) VALUES (?, ?)').bind(p.id, date).run();
     row = await getPlay(env, p.id, date);
   }
   const visits = JSON.parse(row.v), stale = () => new Fail(409, 'Your game moved on in another tab. This is where it stands.');
@@ -179,40 +186,48 @@ async function visit(env, meta, p, body, now, undo) {
   } else {
     const s = body.score;
     if (!Number.isInteger(s) || s < 0 || s > 180 || IMPOSSIBLE.has(s)) throw new Fail(400, "That can't be scored with three darts.");
-    if (body.marks && s === T[row.cleared].sum) check = checkMarks(body, s);
-    visits.push(s); last = now; prev = row.last; fix = 1;
+    const left = tally(visits, T).legs.at(-1).left;
+    if (body.out === true) {
+      const least = fewest(left), d = body.darts;
+      if (s !== left) throw new Fail(400, `You need exactly ${left} to check out.`);
+      if (!least) throw new Fail(400, `${left} can't be checked out in one visit.`);
+      if (!Number.isInteger(d) || d < least || d > 3) throw new Fail(400, `${left} takes at least ${least} darts to check out.`);
+      if (body.marks) check = checkMarks(body, s, d);
+      visits.push([s, d, 1]);
+    } else visits.push([s, 3, 0]);
+    last = now; prev = row.last; fix = 1;
   }
   const t = tally(visits, T);
-  const r = await env.DB.prepare('UPDATE plays SET v = ?, cleared = ?, darts = ?, done = ?, last = ?, prev = ?, fix = ? WHERE player = ? AND date = ? AND v = ? AND last = ?')
-    .bind(JSON.stringify(visits), t.cleared, t.darts, t.cleared === N ? 1 : 0, last, prev, fix, p.id, date, row.v, row.last).run();
+  const r = await env.DB.prepare('UPDATE games SET v = ?, cleared = ?, darts = ?, done = ?, last = ?, prev = ?, fix = ? WHERE player = ? AND date = ? AND v = ? AND last = ?')
+    .bind(JSON.stringify(visits), t.cleared, t.darts, t.done ? 1 : 0, last, prev, fix, p.id, date, row.v, row.last).run();
   if (!r.meta.changes) throw stale();
   if (undo || check) await env.DB.batch([
-    undo ? env.DB.prepare('DELETE FROM checks WHERE player = ? AND date = ? AND round >= ?').bind(p.id, date, t.cleared)
-      : env.DB.prepare('INSERT OR REPLACE INTO checks VALUES (?, ?, ?, ?, ?)').bind(p.id, date, row.cleared, check.marks, check.auto),
-    env.DB.prepare('UPDATE plays SET photos = (SELECT COUNT(*) FROM checks WHERE player = ?1 AND date = ?2) WHERE player = ?1 AND date = ?2').bind(p.id, date),
+    undo ? env.DB.prepare('DELETE FROM outs WHERE player = ? AND date = ? AND leg >= ?').bind(p.id, date, t.cleared)
+      : env.DB.prepare('INSERT OR REPLACE INTO outs VALUES (?, ?, ?, ?, ?)').bind(p.id, date, row.cleared, check.marks, check.auto),
+    env.DB.prepare('UPDATE games SET photos = (SELECT COUNT(*) FROM outs WHERE player = ?1 AND date = ?2) WHERE player = ?1 AND date = ?2').bind(p.id, date),
   ]);
   return state(env, meta, p, now, date);
 }
 
-/* ---------- confirming a hit: the darts found in the player's photo must make the score. The photo itself stays on their phone. ---------- */
-function checkMarks({ marks, auto }, score) {
-  if (!Array.isArray(marks) || marks.length < 1 || marks.length > 3 || !marks.every(m => Array.isArray(m) && m.length === 2 && m.every(v => Number.isFinite(v) && Math.abs(v) <= HALF))) throw new Fail(400, 'Mark where your darts landed.');
-  if (!fits(marks, score)) throw new Fail(400, "The darts you marked don't make that score.");
+/* ---------- confirming a checkout: the darts found in the player's photo must make the score, with a double among them. The photo itself stays on their phone. ---------- */
+function checkMarks({ marks, auto }, score, darts) {
+  if (!Array.isArray(marks) || marks.length < 1 || marks.length > darts || !marks.every(m => Array.isArray(m) && m.length === 2 && m.every(v => Number.isFinite(v) && Math.abs(v) <= HALF))) throw new Fail(400, 'Mark where your darts landed.');
+  if (!fitsOut(marks, score)) throw new Fail(400, "The darts you marked don't make that checkout.");
   return { marks: JSON.stringify(marks.map(m => m.map(v => Math.round(v * 10) / 10))), auto: auto === true ? 1 : 0 };
 }
 
 /* ---------- leaderboards ---------- */
 const ranked = (rows, key) => { let rank = 0; return rows.map((x, i) => { if (!i || key(x) !== key(rows[i - 1])) rank = i + 1; return { rank, ...x }; }); };
-const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: every hit was checked from a photo
+const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: every checkout was checked from a photo
 async function world(env, meta, p, date, confirmed) {
   const only = confirmed ? TRUE_ONLY : '';
-  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
-  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only).bind(date).first();
+  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
+  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only).bind(date).first();
   const out = ranked(rows, x => x.cleared + '/' + x.darts).map(({ id, ...x }) => ({ ...x, me: id === p?.id }));
   if (p && !p.banned && !out.some(x => x.me)) {
     const m = await getPlay(env, p.id, date);
     if (m?.cleared && (!confirmed || m.photos >= m.cleared)) {
-      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM plays y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))' + only).bind(date, m.cleared, m.darts).first();
+      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM games y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))' + only).bind(date, m.cleared, m.darts).first();
       out.push({ rank: b + 1, name: p.name, cleared: m.cleared, darts: m.darts, photos: m.photos, me: true });
     }
   }
@@ -228,7 +243,7 @@ async function league(env, p, code, now, confirmed) {
   const today = dateAt(now), monday = addDays(today, -((new Date(utc(today)).getUTCDay() + 6) % 7));
   const [mem, plays] = (await env.DB.batch([
     env.DB.prepare('SELECT p.id, p.name FROM members m JOIN players p ON p.id = m.player WHERE m.league = ? ORDER BY p.fold').bind(code),
-    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM plays y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ?' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
+    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM games y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ?' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
   ])).map(r => r.results);
   const by = Object.fromEntries(mem.map(m => [m.id, { id: m.id, name: m.name, me: m.id === p.id, points: 0, days: 0, cleared: 0, darts: 0, photos: 0 }]));
   const days = {};
@@ -321,7 +336,7 @@ async function api(req, env, url) {
       const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
       if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
       const q = s => env.DB.prepare(s).bind(p.id);
-      await env.DB.batch([...['checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
+      await env.DB.batch([...['outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
         q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
       return { cookie: cookie('', 0) };
     }

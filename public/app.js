@@ -1,4 +1,4 @@
-import {ORDER,RINGS,HALF,bed,fits} from './rules.js';
+import {ORDER,RINGS,HALF,bed,finish,fewest,fitsOut,isDouble} from './rules.js';
 import {look,warmUp,choose,flatten} from './spot.js';
 import {watch} from './watch.js';
 const $=i=>document.getElementById(i),N=10,PX=800;
@@ -15,9 +15,9 @@ function board(route){
       s+=`<path d="${seg(r1,r2,a)}" fill="${route.includes(b)?'#ffe14a':f}" stroke="#a89a84" stroke-width=".9"/>`;
     const [x,y]=pt(187,a).split(' ');
     s+=`<text x="${x}" y="${y}" dy=".34em" text-anchor="middle" font-family="Passion One,Impact,sans-serif" font-size="27" fill="${route.some(b=>+b.slice(1)===n)?'#ffe14a':'#f7ead0'}">${n}</text>`});
-  s+='<circle r="16" fill="#12754a" stroke="#a89a84"/><circle r="7" fill="#d32b30" stroke="#a89a84"/>';
+  s+=`<circle r="16" fill="${route.includes('25')?'#ffe14a':'#12754a'}" stroke="#a89a84"/><circle r="7" fill="${route.includes('Bull')?'#ffe14a':'#d32b30'}" stroke="#a89a84"/>`;
   const by={};route.forEach((b,i)=>(by[b]??=[]).push(i+1));let k=0;
-  for(const b in by){const [x,y]=pt({T:100,D:161,S:130}[b[0]],ORDER.indexOf(+b.slice(1))*18).split(' '),w=by[b].length*8+8;
+  for(const b of [...new Set(route)]){const [x,y]=(/^(25|Bull)$/.test(b)?[0,b==='25'?-34:0]:pt({T:100,D:161,S:130}[b[0]],ORDER.indexOf(+b.slice(1))*18).split(' ')).map(Number),w=by[b].length*8+8;
     s+=`<g class="pin" style="animation-delay:${.1+.12*k++}s"><rect x="${x-w}" y="${y-16}" width="${2*w}" height="32" rx="16" fill="#170c0b" stroke="#ffe14a" stroke-width="3"/><text x="${x}" y="${y}" dy=".34em" text-anchor="middle" font-family="Passion One,Impact,sans-serif" font-size="25" fill="#ffe14a">${by[b].join('+')}</text></g>`}
   return `<svg viewBox="-206 -206 412 412" role="img" aria-label="Dartboard. ${route.length?'Aim for '+route.join(', '):''}">${s}</svg>`}
 $('heroBoard').innerHTML=board([]);
@@ -35,7 +35,7 @@ async function call(path,body){
   return d}
 const take=d=>{S=d;at=Date.now();if(!camKey)store.set('daily-oche-been','1')};
 const left=k=>Math.max(0,S[k]-(Date.now()-at));
-const cost=r=>r.length*3,spent=()=>S.visits*3,photographed=i=>!!S.photos?.includes(i);
+const spent=()=>S.thrown,plain=b=>b[0]==='S'?b.slice(1):b,photographed=i=>!!S.photos?.includes(i);
 const buzz=p=>{try{navigator.vibrate?.(p)}catch{}};
 
 /* ---- small pieces of interface ---- */
@@ -46,7 +46,7 @@ $('askYes').onclick=()=>$('ask').close('yes');$('askNo').onclick=()=>$('ask').cl
 async function share(text,url){ // the phone's own share sheet where there is one, otherwise copy
   if(navigator.share&&matchMedia('(pointer:coarse)').matches)try{await navigator.share({text:url?text+'\n'+url:text});return}catch(e){if(e.name==='AbortError')return}
   const all=url?text+'\n'+url:text;try{await navigator.clipboard.writeText(all);toast('Copied')}catch{toast(all,12000)}}
-function cheer(n,darts){$('cheerN').textContent=n;$('cheerT').textContent=darts===3?'First time!':`in ${darts} darts`;$('cheer').hidden=false;buzz([40,60,90]);
+function cheer(n,darts){$('cheerN').textContent=n;$('cheerT').textContent=`checked out in ${darts} ${darts===1?'dart':'darts'}`;$('cheer').hidden=false;buzz([40,60,90]);
   return new Promise(ok=>{const end=()=>{clearTimeout(t);$('cheer').hidden=true;ok()},t=setTimeout(end,1300);$('cheer').onclick=end})}
 
 /* ---- drawing ---- */
@@ -59,21 +59,21 @@ function draw(){
   for(const b of $('nav').children)b.dataset.v===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   if(!on)return;
   if(p&&!fin){
-    const i=S.cleared,r=S.rounds[i]||[],t=S.targets[i];
+    const i=S.cleared,l=S.legs[i],n=S.left,way=finish(n);
     $('day').textContent='Day '+S.day;$('thrown').textContent=`${spent()} darts`;
-    $('strip').innerHTML=Array.from({length:N},(_,k)=>`<li class="${k<i?(photographed(k)?'done':'loose'):k===i?'now':''}">${k<i?cost(S.rounds[k]):k+1}</li>`).join('');
-    $('roundNo').textContent=`Round ${i+1} of ${N}`;$('target').textContent=t.sum;
-    $('route').innerHTML=t.route.map(b=>`<li>${b[0]==='S'?b.slice(1):b}</li>`).join('');
-    const key=S.date+i;if($('board').dataset.k!==key){$('board').dataset.k=key;$('board').innerHTML=board(t.route)}
-    $('gotit').textContent=`I hit ${t.sum}`;
-    $('msg').textContent=msg||(r.length?`${cost(r)} darts on this one so far.`:'Throw three, then key in your total.');
+    $('strip').innerHTML=Array.from({length:N},(_,k)=>`<li class="${k<i?(photographed(k)?'done':'loose'):k===i?'now':''}">${k<i?S.legs[k].darts:k+1}</li>`).join('');
+    $('roundNo').textContent=n===l.start?`Leg ${i+1} of ${N}`:`Leg ${i+1} of ${N}, from ${l.start}`;$('target').textContent=n;
+    $('route').innerHTML=way?way.map(b=>`<li>${plain(b)}</li>`).join(''):'<li>No finish from here</li>';
+    const key=S.date+i+'/'+n;if($('board').dataset.k!==key){$('board').dataset.k=key;$('board').innerHTML=board(way||[])}
+    $('gotit').textContent=way?`Checked out ${n}`:'Score first to leave a finish';$('gotit').disabled=!way;
+    $('msg').textContent=msg||(l.darts?`${l.darts} darts in this leg so far.`:`Get ${n} down to zero, finishing on a double.`);
     $('entry').textContent=entry;pace()}
   if(p&&fin){
-    const t=spent(),mx=Math.max(...S.rounds.map(cost)),key=S.date+t;
+    const t=spent(),mx=Math.max(...S.legs.map(l=>l.darts)),key=S.date+t;
     if($('card').dataset.k!==key){$('card').dataset.k=key;
-      $('overHead').textContent=`Day ${S.day}, all ten hit`;$('total').textContent=t;
-      $('overSub').textContent=t===30?'darts. A perfect day.':`darts, ${(t/N).toFixed(1)} a round`;
-      $('card').innerHTML=S.targets.map((x,k)=>`<div class="${photographed(k)?'':'loose'}"><b>${x.sum}</b><i style="width:${100*cost(S.rounds[k])/mx}%;animation-delay:${k*.04}s">${cost(S.rounds[k])}</i></div>`).join('');
+      $('overHead').textContent=`Day ${S.day}, all ten checked out`;$('total').textContent=t;
+      $('overSub').textContent=`darts, ${(t/N).toFixed(1)} a leg`;
+      $('card').innerHTML=S.legs.map((l,k)=>`<div class="${photographed(k)?'':'loose'}"><b>${l.start}</b><i style="width:${100*l.darts/mx}%;animation-delay:${k*.04}s">${l.darts}</i></div>`).join('');
       $('key').hidden=S.photos.length>=N;placing()}
     clock()}
   $('secureMe').hidden=S.secure;$('youName').textContent=S.name;const st=S.stats;
@@ -96,25 +96,26 @@ function shake(){$('pad').classList.remove('miss');void $('pad').offsetWidth;$('
 async function enter(){
   if(!S||S.done||busy)return;
   if(entry===''){msg='Key in your three-dart total first.';return draw()}
-  const n=+entry,d=n-S.targets[S.cleared].sum;
+  const n=+entry,was=S.left;
   if(n>180||IMPOSSIBLE.includes(n)){entry='';msg=`${n} can't be scored with three darts.`;draw();return shake()}
-  if(!d)return openShot(n);
-  const good=await send('visit',{score:n},()=>`${n} is ${Math.abs(d)} ${d<0?'short':'over'}. Go again.`);draw();if(good)shake()}
-async function hit(n,extra={}){const i=S.cleared,good=await send('visit',{score:n,...extra},()=>'');
-  if(good){shut();await cheer(n,cost(S.rounds[i]))}
+  if(n===was&&fewest(n))return openShot(n);
+  const good=await send('visit',{score:n},()=>told(n,was));draw();if(good&&was-n<2)shake()}
+const told=(n,was)=>was-n<2?`Bust. Back to ${was}.`:n?`${n} scored, ${was-n} left.`:`Nothing scored, still ${was}.`;
+async function checkout(n,darts,extra={}){const i=S.cleared,good=await send('visit',{score:n,out:true,darts,...extra},()=>'');
+  if(good){shut();await cheer(n,S.legs[i].darts)}
   draw();return good}
 function press(k){if(k==='Enter')return enter();msg='';
   if(k==='Backspace')entry=entry.slice(0,-1);else if(entry.length<3)entry=entry==='0'?k:entry+k;
   draw()}
 $('keys').innerHTML=['1','2','3','4','5','6','7','8','9','Backspace','0','Enter'].map(k=>`<button type="button" data-k="${k}" ${k==='Enter'?'class="go"':''} ${k==='Backspace'?'aria-label="Delete digit"':''}>${k==='Backspace'?'Del':k}</button>`).join('');
 $('keys').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);press(b.dataset.k)}};
-$('gotit').onclick=()=>{if(!busy)openShot(S.targets[S.cleared].sum)};
+$('gotit').onclick=()=>{if(!busy&&fewest(S.left))openShot(S.left)};
 addEventListener('keydown',e=>{if(!S||editing||view!=='play'||S.done||!$('cheer').hidden||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input')||e.target.closest('button')&&e.key==='Enter')return;
   if(/^[0-9]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter'){e.preventDefault();press(e.key)}});
 $('undo').onclick=async()=>{linkedAt=Date.now();await send('undo',{},()=>'Taken back. Key in the right total.');draw()};
 
-/* ---- photo of a hit ---- */
-let fixing=null,stream=null,claim=0,marks=[],zoom=null,scan=0,turn=0,auto=false,found=true;
+/* ---- photo of a checkout ---- */
+let used=0,fixing=null,stream=null,claim=0,marks=[],zoom=null,scan=0,turn=0,auto=false,found=true;
 $('guide').innerHTML=RINGS.slice(1).map(r=>`<circle class="w" r="${r}"/>`).join('')+ORDER.map((n,i)=>`<path d="M${pt(16,i*18+9)}L${pt(170,i*18+9)}"/><text x="${pt(189,i*18).split(' ')[0]}" y="${pt(189,i*18).split(' ')[1]}" dy=".34em">${n}</text>`).join('')+'<g></g>';
 const dots=(m,k=1)=>m.map(([x,y])=>`<circle cx="${+x}" cy="${+y}" r="${10/k}" fill="none" stroke="#000" stroke-width="${6/k}"/><circle cx="${+x}" cy="${+y}" r="${10/k}" fill="none" stroke="#ffe14a" stroke-width="${3.2/k}"/><circle cx="${+x}" cy="${+y}" r="${1.7/k}" fill="#ffe14a"/>`).join('');
 const pixels=c=>c.getContext('2d',{willReadFrequently:true});
@@ -122,7 +123,11 @@ const canvas=n=>pixels(Object.assign(document.createElement('canvas'),{width:n,h
 function stop(){clearInterval(scan);stream?.getTracks().forEach(t=>t.stop());stream=null}
 const shut=()=>{turn++;stop();fixing=null;if($('shot').open)$('shot').close()};
 $('shot').addEventListener('close',()=>{turn++;stop()});
-async function openShot(n){claim=n;$('shotHead').textContent=`${n}! Prove it`;$('shot').showModal();warmUp();await aim()}
+const least=()=>Math.max(fewest(claim),marks.length);
+function usedRow(){const lo=least();if(used&&used<lo)used=lo;if(lo===3)used=3;$('used').hidden=!!fixing;
+  for(const b of $('used').querySelectorAll('button')){const v=+b.dataset.n;b.disabled=v<lo;b.setAttribute('aria-pressed',v===used)}}
+$('used').onclick=e=>{const v=+e.target.dataset.n;if(v){used=v;paint()}};
+async function openShot(n){claim=n;used=0;marks=[];$('shotHead').textContent=`${n} checkout!`;$('shot').showModal();warmUp();await aim()}
 async function aim(){
   if(fixing)return;
   const t=++turn;marks=[];auto=false;zoomTo(null);$('cam').hidden=false;$('still').hidden=true;$('sweep').hidden=true;$('aimBtns').hidden=false;$('markBtns').hidden=true;$('frame').className='frame';$('snap').disabled=true;paint();
@@ -150,19 +155,19 @@ $('snap').onclick=async()=>{
   try{const r=await Promise.race([look(input.getImageData(0,0,640,640).data),new Promise((_,no)=>late=setTimeout(no,45000))]);
     if(t!==turn)return;
     if(r){const im=x.getImageData(0,0,PX,PX);im.data.set(flatten(im.data,PX,r.h));x.putImageData(im,0,0);found=true;
-      marks=choose(r.darts,claim).map(d=>d.tip.map(v=>Math.round(v*10)/10));auto=marks.length>0}}
+      marks=choose(r.darts,claim,(m,c)=>m.length>=fewest(c)&&fitsOut(m,c)).map(d=>d.tip.map(v=>Math.round(v*10)/10));auto=marks.length>0;if(auto&&!used)used=least()}}
   catch{if(t!==turn)return}
   clearTimeout(late);$('sweep').hidden=true;$('markBtns').hidden=false;if(auto)buzz(20);paint()};
 function zoomTo(p){zoom=p;$('lens').style.transformOrigin=p?`${50+50*p[0]/HALF}% ${50+50*p[1]/HALF}%`:'';$('lens').style.transform=p?'scale(3.5)':''}
-function paint(){$('guide').querySelector('g').innerHTML=dots(marks,zoom?2:1);
+function paint(){$('guide').querySelector('g').innerHTML=dots(marks,zoom?2:1);usedRow();
   if($('markBtns').hidden)return;
   const sum=marks.reduce((a,m)=>a+bed(...m)[1],0);
-  const ok=fixing||marks.length>0&&fits(marks,claim),names=marks.map(m=>bed(...m)[0]).join(', ');
-  $('confirm').disabled=!ok||!!zoom;$('clear').textContent=zoom?'Zoom out':'Clear marks';$('clear').disabled=!zoom&&!marks.length;$('confirm').textContent=fixing?`Use ${sum}`:'Confirm hit';$('retake').hidden=!!fixing;
+  const ok=fixing||marks.length>0&&fitsOut(marks,claim),names=marks.map(m=>bed(...m)[0]).join(', ');
+  $('confirm').disabled=!ok||!!zoom||!fixing&&!used;$('clear').textContent=zoom?'Zoom out':'Clear marks';$('clear').disabled=!zoom&&!marks.length;$('confirm').textContent=fixing?`Use ${sum}`:'Confirm checkout';$('retake').hidden=!!fixing;
   $('shotMsg').textContent=fixing&&!zoom?(names?`${names}. That's ${sum}. Tap a wrong one to fix it, or near one I missed.`:'Tap near each dart to mark it.'):zoom?'Tap where the point goes in. Tap a ring to remove it.'
     :!marks.length?(found?"I couldn't pick out your darts. Tap near each one to mark it.":"I couldn't read the board. A retake will work better, or tap near each dart to mark it.")
-    :ok?`${auto?'Found ':''}${names}. That's ${claim}.`
-    :`${auto?'Found ':''}${names}, which isn't ${claim}. Tap the wrong one${marks.length<3?', or one I missed,':''} to fix it.`}
+    :ok?`${auto?'Found ':''}${names}. That's ${claim}${used?'.':', now say how many darts you used.'}`
+    :`${auto?'Found ':''}${names}, which isn't ${sum===claim?'a finish on a double':claim}. Tap the wrong one${marks.length<3?', or one I missed,':''} to fix it.`}
 $('frame').onclick=e=>{if($('markBtns').hidden||busy)return;
   const b=$('lens').getBoundingClientRect(),p=[((e.clientX-b.left)/b.width*2-1)*HALF,((e.clientY-b.top)/b.height*2-1)*HALF].map(v=>Math.round(v*10)/10);
   if(!zoom)zoomTo(p);
@@ -173,21 +178,22 @@ $('frame').onclick=e=>{if($('markBtns').hidden||busy)return;
 $('clear').onclick=()=>{if(zoom)zoomTo(null);else{marks=[];auto=false;found=true}paint()};$('retake').onclick=aim;
 $('confirm').onclick=async()=>{if(fixing){const f=fixing,m=marks;shut();return f(m)}
   const n=claim;$('confirm').disabled=true;$('shotMsg').textContent='Saving…';
-  const before=S.cleared;if(!await hit(n,{marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
-$('noPhoto').onclick=async()=>{const n=claim;shut();await hit(n)};
+  const before=S.cleared;if(!await checkout(n,used,{marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
+$('noPhoto').onclick=async()=>{if(!used){$('shotMsg').textContent='First say how many darts you used.';$('used').classList.remove('nudge');void $('used').offsetWidth;$('used').classList.add('nudge');return}const n=claim,d=used;shut();await checkout(n,d)};
+$('notDouble').onclick=async()=>{const n=claim;shut();await send('visit',{score:n},()=>`Bust, it has to finish on a double. Back to ${n}.`);draw();shake()};
 $('shotBack').onclick=()=>{if(fixing){const f=fixing;shut();return f(null)}shut();entry='';msg='';draw()};
 
 /* ---- auto-score: a camera that stays put and reads every visit ---- */
 let eye=null,liveStream=null,lock=null,voice=store.get('daily-oche-voice')!=='0',wakeT=0;
-let inBoard=null,peak=null,scored=false,sending=false; // what is in the board now, the fullest it has been this visit, and whether that visit is already in
+let inBoard=null,peak=null,scored=false,sending=false,off=0; // off: darts this visit that missed the board or fell out; what is in the board now, the fullest it has been this visit, and whether that visit is already in
 const sumOf=d=>d.reduce((a,m)=>a+bed(...m)[1],0),beds=d=>d.map(m=>bed(...m)[0]);
 function say(t){if(!voice||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=1.05;speechSynthesis.speak(u)}
 const status=t=>$('liveMsg').textContent=t;
-function drawLive(){const i=Math.min(S.cleared,N-1),t=S.targets[i];
-  $('liveRound').textContent=S.done?'All ten hit':`Round ${i+1} of ${N}, ${spent()} darts`;$('liveTarget').textContent=S.done?spent():t.sum;
-  $('liveRoute').textContent=S.done?'darts today':t.route.map(b=>b[0]==='S'?b.slice(1):b).join('  ');
-  const d=inBoard?beds(inBoard.darts):[];$('liveDarts').replaceChildren(...[0,1,2].map(k=>el('li',d[k]??'',d[k]?'in':'')));
-  const back=!peak&&lastIn&&left('undo')>0;$('liveFix').textContent=scored||back?'Undo that score':'Fix it';$('liveFix').disabled=S.done||(scored||back?!left('undo'):!(inBoard||peak));$('liveMiss').disabled=scored||S.done||!!inBoard?.darts.length}
+function drawLive(){const d=inBoard?beds(inBoard.darts):[],in_=inBoard&&!scored?sumOf(inBoard.darts):0,rest=S.left-in_,slots=[...d,...Array(off).fill('Miss')],way=rest>1&&slots.length<3&&!scored?finish(rest):rest>1?finish(rest):null;
+  $('liveRound').textContent=S.done?'All ten checked out':`Leg ${S.cleared+1} of ${N}, ${spent()} darts`;$('liveTarget').textContent=S.done?spent():rest===0&&inBoard?.dbl?0:rest<2?'Bust':rest;
+  $('liveRoute').textContent=S.done?'darts today':way?way.map(plain).join('  '):rest>1?'No finish from here':'';
+  $('liveDarts').replaceChildren(...[0,1,2].map(k=>el('li',slots[k]??'',slots[k]?'in':'')));
+  const back=!peak&&!off&&lastIn&&left('undo')>0;$('liveFix').textContent=scored||back?'Undo that score':'Fix it';$('liveFix').disabled=S.done||(scored||back?!left('undo'):!(inBoard||peak));$('liveMiss').disabled=scored||S.done||slots.length>=3||rest<2}
 function cameraReady(){$('autoPick').hidden=false;$('autoPair').hidden=true;$('useOther').hidden=!!camKey;$('useThis').textContent=camKey?`Start scoring for ${S.name}`:"Use this device's camera";$('auto').showModal()}
 $('autoBtn').onclick=cameraReady;$('autoClose').onclick=()=>$('auto').close();
 async function startCam(id){
@@ -202,8 +208,8 @@ async function startCam(id){
 $('livePick').onchange=e=>startCam(e.target.value).catch(()=>status("That camera didn't open. Pick another."));
 async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('live').open)awake()});
-$('useThis').onclick=async()=>{$('auto').close();inBoard=peak=null;scored=false;$('liveVoice').textContent=voice?'Voice on':'Voice off';$('live').showModal();drawLive();status('Opening the camera…');awake();
-  say(S.done?'All ten are done':`Your target is ${S.targets[S.cleared].sum}`);
+$('useThis').onclick=async()=>{$('auto').close();inBoard=peak=null;scored=false;off=0;$('liveVoice').textContent=voice?'Voice on':'Voice off';$('live').showModal();drawLive();status('Opening the camera…');awake();
+  say(S.done?'All ten are done':`You need ${S.left}`);
   try{if(!navigator.mediaDevices?.getUserMedia)throw 0;await startCam()}catch{status("The camera didn't open. Allow it in your browser's settings, then try again.")}};
 $('liveStop').onclick=()=>$('live').close();
 $('live').addEventListener('close',()=>{clearTimeout(ghostT);ghosts=[];lastIn=null;eye?.stop();eye=null;liveStream?.getTracks().forEach(t=>t.stop());liveStream=null;lock?.release?.();lock=null;window.speechSynthesis?.cancel();draw()});
@@ -215,36 +221,43 @@ async function seenBoard(b){
   ghosts=ghosts.filter(g=>b.darts.some(d=>near(d,g,6)));b={...b,darts:b.darts.filter(d=>!ghosts.some(g=>near(d,g,6)))}; // marks on the board that were never darts
   if(!scored&&b.darts.length&&b.darts.length===done.darts.length&&Date.now()-done.at<9000&&b.darts.every(d=>done.darts.some(g=>near(d,g,4)))){scored=true;peak=b} // an arm was in the way: these are already in
   if(scored&&b.darts.length===1&&peak?.darts.length>1)ghostT=setTimeout(()=>{ghosts.push(...b.darts);eye?.again()},7000);
-  const had=inBoard?.darts.length||0,n=b.darts.length;inBoard=b;
+  const was=inBoard?.darts||[],had=was.length,n=b.darts.length,fresh=b.darts.filter(d=>!was.some(g=>near(d,g,8)));
+  b.dbl=n===had+1&&fresh.length===1?isDouble(fresh[0]):n===had&&inBoard?.dbl!==undefined&&!fresh.length?inBoard.dbl:b.darts.some(isDouble); // the last dart in has to be the double
+  inBoard=b;
   if(!n){ // darts are out: a visit not yet scored goes in now
-    if(peak&&!scored)await score(peak);peak=null;scored=false;inBoard=null;if(!S.done){status('Board clear. Throw when you like.');drawLive()}return}
+    if(peak&&!scored)await score(peak);if(peak)off=0;peak=null;scored=false;inBoard=null;if(!S.done){status('Board clear. Throw when you like.');drawLive()}return}
   if(scored)return drawLive();
   if(!peak||n>=peak.darts.length)peak=b;
-  drawLive();const s=sumOf(b.darts),t=S.targets[S.cleared].sum;
-  if(n===3&&s===t&&b.sure)return score(b);
-  if(n===3){status(`${s}. ${b.sure?'Pull your darts to score it, or fix it first.':"I'm not certain about this one. Check it before you pull your darts."}`);say(b.sure?String(s):`${s}, but check it`)}
-  else status(n===had&&b.change>2?"Something changed, but I still see the same darts. If I've missed one, fix it.":`${n} in, ${s} so far.`)}
+  drawLive();await judge(b,n===had&&b.change>2)}
+async function judge(b,odd){const n=b.darts.length+off,s=sumOf(b.darts),rest=S.left-s,check="I'm not certain about this one. Check it before you pull your darts.";
+  if(rest===0&&b.dbl&&fewest(s)){if(b.sure)return score(b);status(`${s} checkout? ${check}`);return say('Checkout? Check the board')}
+  if(rest<2){status(b.sure?'Bust. Pull your darts.':`Bust? ${check}`);return say(b.sure?'Bust':'Bust? Check the board')}
+  if(n>=3){status(`${s} scored, ${rest} left. ${b.sure?'Pull your darts to save it, or fix it first.':check}`);return say(b.sure?String(s):`${s}, but check it`)}
+  status(odd?"Something changed, but I still see the same darts. If I've missed one, fix it.":`${s} so far, ${rest} left.`)}
 function photoOf(b){const c=canvas(PX),x=canvas(640);x.putImageData(new ImageData(new Uint8ClampedArray(b.pixels),640,640),0,0);c.drawImage(x.canvas,0,0,PX,PX);
   const im=c.getImageData(0,0,PX,PX);im.data.set(flatten(im.data,PX,b.h));c.putImageData(im,0,0);return c.canvas}
 async function score(b,byHand=false){
-  if(sending||scored)return;sending=true;const s=sumOf(b.darts),i=S.cleared,isHit=s===S.targets[i].sum;scored=b.darts.length>0;done={darts:b.darts,at:Date.now()};
-  status('Saving…');let proof=isHit&&b.darts.length?{marks:b.darts,auto:!byHand}:{},good;
-  while(!(good=await send('visit',{score:s,...proof},()=>`${s} went in from auto-score.`))){
+  if(sending||scored)return;sending=true;const s=sumOf(b.darts),i=S.cleared,was=S.left,n=Math.min(3,b.darts.length+off),isHit=s===was&&b.dbl&&fewest(s)>0&&n>=fewest(s);scored=b.darts.length>0;done={darts:b.darts,at:Date.now()};
+  status('Saving…');let proof=isHit?{marks:b.darts,auto:!byHand}:{},good;
+  while(!(good=await send('visit',{score:s,...(isHit?{out:true,darts:n}:{}),...proof},()=>told(s,was)))){
     if(lastErr===400&&proof.marks){proof={};continue} // the score still counts, as unconfirmed
     if(!$('live').open||lastErr&&lastErr<500)break;
     status(`Couldn't save ${s}. Hold on, trying again…`);await new Promise(r=>setTimeout(r,3000))}
   sending=false;eye?.again(); // look afresh: the darts may have come out while that was saving
   if(!good){scored=false;drawLive();return status(msg)}
-  lastIn=b;setTimeout(()=>{if($('live').open)drawLive()},20500);drawLive();$('liveInfo').classList.toggle('hit',isHit);
-  if(isHit){const d=cost(S.rounds[i]);buzz([40,60,90]);status(S.done?`That's all ten, in ${spent()} darts.`:`${s} hit in ${d} darts. Next, ${S.targets[S.cleared].sum}.`);say(S.done?`${s}. Game shot! All ten, in ${spent()} darts`:`${s}. Got it, in ${d} darts. Next, ${S.targets[S.cleared].sum}`);setTimeout(()=>$('liveInfo').classList.remove('hit'),2500)}
-  else{const g=s-S.targets[i].sum;status(`${s} scored, ${Math.abs(g)} ${g<0?'short':'over'}. Go again.`);say(`${s}. Go again for ${S.targets[i].sum}`)}}
-$('liveMiss').onclick=()=>{peak=null;inBoard=null;score({darts:[]})};
+  lastIn={...b,off:b.darts.length?off:0};setTimeout(()=>{if($('live').open)drawLive()},20500);drawLive();$('liveInfo').classList.toggle('hit',isHit);
+  if(isHit){const d=S.legs[i].darts;buzz([40,60,90]);status(S.done?`That's all ten, in ${spent()} darts.`:`${s} checked out in ${d} darts. Next, ${S.left}.`);say(S.done?`Game shot! All ten, in ${spent()} darts`:`Game shot, in ${d} darts. Next, ${S.left}`);setTimeout(()=>$('liveInfo').classList.remove('hit'),2500)}
+  else{status(told(s,was));say(was-s<2?`Bust. Back to ${was}`:`${s?s:'No score'}. You need ${S.left}`)}}
+$('liveMiss').onclick=async()=>{off++;const b=inBoard?.darts.length?inBoard:peak;
+  if(b){drawLive();return judge(b)}
+  if(off<3){drawLive();return status(`${off} off the board.`)}
+  peak=inBoard=null;await score({darts:[],dbl:false});off=0;drawLive()};
 $('liveFix').onclick=async()=>{let b=inBoard?.darts.length?inBoard:peak||inBoard;const back=scored||!peak&&lastIn&&left('undo')>0;
-  if(back){b=lastIn;if(sending)return;sending=true;const ok=await send('undo',{},()=>'');sending=false;if(!ok)return status(msg);scored=false;lastIn=null;$('liveInfo').classList.remove('hit');drawLive();if(!b.pixels){status('Taken back. Throw when you like.');return}}
+  if(back){b=lastIn;if(sending)return;sending=true;const ok=await send('undo',{},()=>'');sending=false;if(!ok)return status(msg);scored=false;lastIn=null;off=b.off||0;$('liveInfo').classList.remove('hit');drawLive();if(!b.pixels){status('Taken back. Throw when you like.');return}}
   if(!b)return;const held=!!inBoard?.darts.length;
   marks=[...b.darts];auto=false;claim=0;zoomTo(null);const x=pixels($('still'));x.drawImage(photoOf(b),0,0);
   $('cam').hidden=true;$('still').hidden=false;$('sweep').hidden=true;$('aimBtns').hidden=true;$('markBtns').hidden=false;$('frame').className='frame marking';$('shotHead').textContent='Fix this visit';
-  fixing=async m=>{if(!m&&!back)return;await score({...b,darts:m||b.darts},!!m);if(!held){scored=false;peak=null;drawLive()}};$('shot').showModal();paint()};
+  fixing=async m=>{if(!m&&!back)return;off=Math.min(off,3-(m||b.darts).length);await score({...b,darts:m||b.darts,dbl:(m||b.darts).some(isDouble)},!!m);if(!held){scored=false;peak=null;off=0;drawLive()}};$('shot').showModal();paint()};
 
 /* a second device as the camera: this one shows a code, then follows along */
 let linkedAt=0,pairT=0,pairUrl='';
@@ -259,8 +272,8 @@ setInterval(async()=>{ // follow the linked camera, and give up after twenty qui
   const on=linkedAt&&Date.now()-linkedAt<12e5;$('autoBtn').classList.toggle('on',!!on);$('autoLabel').textContent=on?'Camera linked':'Auto-score';if(!on){linkedAt=0;return}
   if(document.hidden||busy||editing||!S||view!=='play'||document.querySelector('dialog[open]')||!$('cheer').hidden)return;
   const v=S.visits,c=S.cleared,d=S.date;await refresh();if(S.visits===v&&S.date===d)return;linkedAt=Date.now();
-  if(S.cleared>c&&S.date===d){msg='';entry='';await cheer(S.targets[c].sum,cost(S.rounds[c]))}
-  else if(S.visits>v&&S.date===d){const s=S.rounds[S.cleared].at(-1),g=s-S.targets[S.cleared].sum;msg=`${s} is ${Math.abs(g)} ${g<0?'short':'over'}. Go again.`}
+  if(S.cleared>c&&S.date===d){msg='';entry='';await cheer(S.legs[c].start,S.legs[c].darts)}
+  else if(S.visits>v&&S.date===d){const x=S.legs[S.cleared].scores.at(-1);msg=x.bust?`Bust. Back to ${S.left}.`:`${x.s} scored, ${S.left} left.`}
   draw()},3000);
 
 /* ---- leaderboards and private leagues ---- */
@@ -285,7 +298,7 @@ async function boards(){
       if(d.owner&&!x.me&&!wk){const k=el('button','Remove','kick');k.setAttribute('aria-label','Remove '+x.name);k.onclick=async()=>{if(await ask(`Remove ${x.name} from ${d.name}?`,'Remove'))act('league/remove',{code:sc,id:x.id})};c.append(k)}
       li.append(el('span',idle?'–':x.bot?'':x.rank,'n'),who,c);return li}));
     $('points').textContent=sc?(wk?'Each day: 5 points for first, 3 for second, 2 for third, 1 for finishing. Monday to Sunday. ':'')+`League code: ${sc}`:'';
-    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every hit to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place.`:rows.length?'':'Nobody is on the board yet. Finish a round and you will be.';
+    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every checkout to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place.`:rows.length?'':'Nobody is on the board yet. Check out a leg and you will be.';
   }catch(e){if(mine!==asked)return;
     if(e.status===404&&sc){scope='';await loadLeagues();return boards()}
     if(e.status===410){await refresh();draw();return}
@@ -338,7 +351,7 @@ $('goneForm').onsubmit=async e=>{e.preventDefault();$('goneYes').disabled=true;$
   catch(x){$('goneMsg').textContent=x.message}$('goneYes').disabled=false};
 $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
   try{await call('logout',{});try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
-$('share').onclick=()=>{const sq=r=>cost(r)<=9?'🟩':cost(r)<=18?'🟨':'🟥';share(`The Daily Oche, day ${S.day}: ${spent()} darts\n${S.rounds.map(sq).join('')}`,location.origin)};
+$('share').onclick=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Daily Oche, day ${S.day}: ${spent()} darts\n${S.legs.map(sq).join('')}`,location.origin)};
 
 /* ---- start up, keep fresh ---- */
 async function wake(){
@@ -352,6 +365,6 @@ setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
   if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;take(await call('state'));booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
   if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message}
   if(!S){form(store.get('daily-oche-been')?'login':'join')}
-  if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten targets each day. Fewest darts wins."}
+  if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten checkouts each day. Fewest darts wins."}
   booted=true;draw();if(!camKey){await loadLeagues();await joinInvite()}
 }

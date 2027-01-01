@@ -22,3 +22,30 @@ export function fits(marks, score) {
   }
   return sums.has(score);
 }
+
+/* ---------- checking out ---------- */
+const DOUBLES = [20, 16, 18, 8, 12, 10, 4, 14, 6, 2, 1, 19, 17, 15, 13, 11, 9, 7, 5, 3]; // most players' favourites first
+const LAST = [...DOUBLES.map((n, i) => ['D' + n, 2 * n, i * .15]), ['Bull', 50, 5]];
+const LEAD = [...Array.from({ length: 20 }, (_, i) => ['S' + (i + 1), i + 1, 1]), ['25', 25, 3], ['Bull', 50, 8],
+  ...Array.from({ length: 20 }, (_, i) => ['T' + (i + 1), 3 * (i + 1), 3 + (19 - i) * .25])];
+const OUTS = {}, FEWEST = {}; // the friendliest finish from each number, and the fewest darts it can take
+const offer = (n, route, cost) => { FEWEST[n] = Math.min(FEWEST[n] ?? 9, route.length); if (!(OUTS[n]?.cost <= cost)) OUTS[n] = { route, cost }; };
+for (const [d, v, c] of LAST) {
+  offer(v, [d], c);
+  for (const [a, x, p] of LEAD) { offer(v + x, [a, d], c + p + 3);
+    for (const [b, y, q] of LEAD) if (x >= y) offer(v + x + y, [a, b, d], c + p + q + 6); }
+}
+export const finish = n => OUTS[n]?.route ?? null;     // a suggested way out, or null when three darts can't do it
+export const fewest = n => FEWEST[n] ?? 0;             // 0 when it can't be finished in one visit
+export const isDouble = m => /^(D|Bull)/.test(bed(...m)[0]);
+// Could these marks be a checkout: the right total, with a double among them?
+export function fitsOut(marks, score) {
+  let ways = new Map([['0/0', [0, 0]]]);
+  for (const [x, y] of marks) {
+    const v = new Map(), see = (a, b) => { const [name, n] = bed(a, b); v.set(name, [n, /^(D|Bull)/.test(name) ? 1 : 0]); };
+    see(x, y); for (let a = 0; a < 16; a++) see(x + SLACK * Math.cos(a * Math.PI / 8), y + SLACK * Math.sin(a * Math.PI / 8));
+    const next = new Map(); for (const [s, d] of ways.values()) for (const [n, e] of v.values()) next.set(s + n + '/' + (d | e), [s + n, d | e]);
+    ways = next;
+  }
+  return ways.has(score + '/1');
+}

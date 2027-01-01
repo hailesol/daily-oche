@@ -33,10 +33,10 @@ export function decode({ peaks, offsets }) {
 }
 // The claimed score settles doubts: of the likely darts, take the most convincing one to three that make it.
 // If none do, show the most likely ones as they are, for the player to fix.
-export function choose(darts, claim) {
+export function choose(darts, claim, works = fits) {
   const odds = d => Math.log(d.sure / (1 - d.sure)); let best = null, top = -Infinity;
   for (let m = 1; m < 1 << darts.length; m++) {
-    const set = darts.filter((_, i) => m >> i & 1); if (set.length > 3 || !fits(set.map(d => d.tip), claim)) continue;
+    const set = darts.filter((_, i) => m >> i & 1); if (set.length > 3 || !works(set.map(d => d.tip), claim)) continue;
     const v = darts.reduce((s, d, i) => s + (m >> i & 1 ? odds(d) : -odds(d)), 0); if (v > top) { top = v; best = set; }
   }
   return best ?? darts.filter(d => d.sure >= .3).slice(0, 3);
