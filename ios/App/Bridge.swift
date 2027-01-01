@@ -2,6 +2,7 @@ import UIKit
 import WebKit
 import StoreKit
 import UserNotifications
+import AVFoundation
 
 /// What the page can ask the phone to do: the App Store, vibration, sharing and the daily reminder.
 @MainActor
@@ -9,6 +10,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     static let pro = "com.hailesol.dailyoche.pro"
     private weak var owner: UIViewController?
     private var watcher: Task<Void, Never>?
+    private let referee = Referee()
 
     init(owner: UIViewController) { self.owner = owner }
     deinit { watcher?.cancel() }
@@ -35,6 +37,9 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             let hard = ask["hard"] as? Int ?? 0
             if hard >= 2 { UINotificationFeedbackGenerator().notificationOccurred(.success) }
             else { UIImpactFeedbackGenerator(style: hard == 1 ? .medium : .light).impactOccurred() }
+            return [:]
+        case "call":
+            referee.call(ask["ids"] as? [String] ?? [], crowd: ask["crowd"] as? Bool ?? false)
             return [:]
         case "share":
             guard let text = ask["text"] as? String, let owner else { return [:] }

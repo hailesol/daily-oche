@@ -1,4 +1,4 @@
-// The Daily Oche: every rule that matters is enforced here, never in the page.
+// The Oche: every rule that matters is enforced here, never in the page.
 import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from 'obscenity';
 import { fewest, fitsOut, HALF } from '../public/rules.js';
 import { fromApple } from './apple.js';
@@ -385,7 +385,7 @@ async function api(req, env, url) {
     case 'POST pro': { // the app sends Apple's signed receipt. One purchase serves one player at a time; restoring it elsewhere moves it.
       const p = await who(req, env); let t;
       try { t = await fromApple(body.jws, env.APPLE_ROOT); } catch (e) { console.warn('purchase refused:', e.message); throw new Fail(400, "That purchase couldn't be checked with Apple. Try Restore purchase."); }
-      if (t.bundleId !== BUNDLE || t.productId !== PRO || !t.originalTransactionId) throw new Fail(400, "That purchase isn't for The Daily Oche Pro.");
+      if (t.bundleId !== BUNDLE || t.productId !== PRO || !t.originalTransactionId) throw new Fail(400, "That purchase isn't for The Oche Pro.");
       const txn = String(t.originalTransactionId), had = await env.DB.prepare('SELECT refunded FROM passes WHERE txn = ?').bind(txn).first();
       if (t.revocationDate) await env.DB.prepare('UPDATE passes SET refunded = 1 WHERE txn = ?').bind(txn).run();
       if (t.revocationDate || had?.refunded) throw new Fail(400, 'That purchase was refunded.');

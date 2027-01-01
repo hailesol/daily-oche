@@ -24,12 +24,14 @@ enum SelfTest {
             try { const { look, warmUp } = await import('/spot.js'); const t0 = performance.now(); await look(new Uint8ClampedArray(640 * 640 * 4)); const t1 = performance.now(); await look(new Uint8ClampedArray(640 * 640 * 4)); out.spotterFirst = Math.round(t1 - t0); out.spotter = Math.round(performance.now() - t1); } catch (e) { out.spotter = String(e); }
             try { out.price = await window.webkit.messageHandlers.oche.postMessage({ what: 'price' }); } catch (e) { out.price = String(e); }
             try { out.buzz = await window.webkit.messageHandlers.oche.postMessage({ what: 'buzz', hard: 1 }); } catch (e) { out.buzz = String(e); }
+            try { out.referee = await window.webkit.messageHandlers.oche.postMessage({ what: 'call', ids: ['180'], crowd: true }); } catch (e) { out.referee = String(e); }
+            document.getElementById('guest').click(); await new Promise(r => setTimeout(r, 1500)); out.games = document.body.dataset.view; out.slides = !!document.startViewTransition;
             out.fonts = [...document.fonts].filter(f => f.status === 'loaded').length;
             return JSON.stringify(out);
             """
             var line: String
             do { line = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? String ?? "no answer" } catch { line = "failed: \(error)" }
-            line = "{\"ready\":\(ready),\"seconds\":\(waited),\"trouble\":\(trouble),\"url\":\"\(web.url?.absoluteString ?? "none")\"}\n" + line
+            line = "{\"called\":\(Referee.started),\"ready\":\(ready),\"seconds\":\(waited),\"trouble\":\(trouble),\"url\":\"\(web.url?.absoluteString ?? "none")\"}\n" + line
             let place = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.json")
             try? line.write(to: place, atomically: true, encoding: .utf8)
         }

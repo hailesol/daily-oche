@@ -1,0 +1,48 @@
+// The rules of the games played around one board. A game is its set-up plus the list of everything thrown, so undo is just replaying all but the last.
+import { fewest } from './rules.js';
+export const IMPOSSIBLE = [163, 166, 169, 172, 173, 175, 176, 178, 179];
+export const GAMES = {
+  501: { name: '501', max: 6, min: 1, say: 'Race down to zero, finishing on a double.' },
+  killer: { name: 'Killer', max: 8, min: 2, say: "Hit your own double to become a killer. Then take everyone else's lives." },
+  clock: { name: 'Around the Clock', max: 6, min: 1, say: 'Hit 1 to 20 in order, then the bull. First one there wins.' },
+};
+const need = n => fewest(n) ? ['r' + n] : [];
+
+const begin = {
+  501: s => ({ leg: 1, starter: 0, players: s.players.map(name => ({ name, left: s.start, legs: 0, darts: 0, scored: 0, legDarts: 0, high: 0, best: null, last: null })) }),
+  killer: s => ({ players: s.players.map((name, i) => ({ name, number: s.numbers[i], lives: s.lives, killer: false, out: false, darts: 0 })) }),
+  clock: s => ({ players: s.players.map(name => ({ name, at: 1, darts: 0, hits: 0 })) }),
+};
+const next = g => { do g.turn = (g.turn + 1) % g.players.length; while (g.players[g.turn].out); g.dart = 0; };
+
+const step = {
+  501(g, e, s) { // {s: score, d: darts, out: true when it finished the leg}
+    const p = g.players[g.turn], bust = !e.out && p.left - e.s < 2; p.darts += e.d; p.legDarts += e.d; p.last = bust ? 'Bust' : e.s;
+    if (!bust) { p.left -= e.s; p.scored += e.s; p.high = Math.max(p.high, e.s); }
+    if (!e.out) { next(g); g.calls = [bust ? 'bust' : String(e.s), ...need(g.players[g.turn].left)]; return; }
+    p.legs++; p.best = Math.min(p.best ?? 999, p.legDarts);
+    if (p.legs >= s.legs) { g.winner = g.turn; g.calls = ['match']; return; }
+    g.calls = [g.leg <= 10 ? 'leg' + g.leg : 'shot']; g.leg++; g.starter = (g.starter + 1) % g.players.length; g.turn = g.starter;
+    for (const q of g.players) { q.left = s.start; q.legDarts = 0; q.last = null; }
+  },
+  killer(g, e) { // {p: whose double was hit, or -1 for a miss}
+    const me = g.players[g.turn], hit = g.players[e.p]; me.darts++; g.dart++; g.calls = [];
+    if (hit && !hit.out) {
+      if (!me.killer) { if (hit === me) { me.killer = true; g.calls = ['killer']; } }
+      else { hit.lives--; g.calls = [hit === me ? 'safe' : 'life']; if (!hit.lives) { hit.out = true; g.calls = ['out']; } }
+    }
+    const alive = g.players.filter(p => !p.out); if (alive.length === 1) { g.winner = g.players.indexOf(alive[0]); g.calls = ['match']; return; }
+    if (g.dart === 3 || me.out) next(g);
+  },
+  clock(g, e) { // {m: 0 for a miss, 1 for a hit, 2 or 3 to jump on a double or treble}
+    const p = g.players[g.turn]; p.darts++; g.dart++; g.calls = [];
+    if (e.m) { p.hits++; if (p.at === 21) { p.at = 22; g.winner = g.turn; g.calls = ['match']; return; } p.at = Math.min(21, p.at + e.m); }
+    if (g.dart === 3) { next(g); const a = g.players[g.turn].at; g.calls = [a === 21 ? 'tbull' : 't' + a]; }
+  },
+};
+export function replay(setup, thrown) {
+  const g = { kind: setup.kind, turn: 0, dart: 0, winner: null, calls: ['on'], ...begin[setup.kind](setup) };
+  for (const e of thrown) { if (g.winner !== null) break; step[setup.kind](g, e, setup); }
+  return g;
+}
+export const numbers = (n, r = Math.random) => { const l = Array.from({ length: 20 }, (_, i) => i + 1), out = []; while (out.length < n) out.push(l.splice(Math.floor(r() * l.length), 1)[0]); return out; };

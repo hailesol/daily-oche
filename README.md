@@ -1,4 +1,4 @@
-# The Daily Oche: putting it online
+# The Oche: putting it online
 
 There are two ways. Use one of them.
 

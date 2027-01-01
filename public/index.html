@@ -1,20 +1,22 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>The Daily Oche</title>
-<meta name="description" content="Ten checkouts a day, the same for everyone. Finish them all in as few darts as you can.">
-<meta property="og:title" content="The Daily Oche"><meta property="og:description" content="Ten checkouts a day, the same for everyone. Finish them all in as few darts as you can.">
-<meta name="theme-color" content="#b3161f"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Daily Oche">
+<title>The Oche</title>
+<meta name="description" content="A new ten checkouts every day, plus 501, Killer and Around the Clock with a referee calling the scores.">
+<meta property="og:title" content="The Oche"><meta property="og:description" content="A new ten checkouts every day, plus 501, Killer and Around the Clock with a referee calling the scores.">
+<link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#b3161f"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="The Oche">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23160c0b'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23f7ead0'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2312754a'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d32b30'/%3E%3C/svg%3E">
 <link rel="preload" href="fonts/passion-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css"></head>
 <body data-view="play">
 
 <main>
+<div id="boot" aria-hidden="true"><div id="bootBoard"></div><p>The Oche</p></div>
 <section id="start" hidden>
   <div class="pitch">
     <div class="bleed" id="heroBoard"></div>
-    <h1>The Daily Oche</h1>
+    <h1>The Oche</h1>
     <p id="pitch">Ten checkouts. The same ten for everyone, every day. Finish them all on a double in as few darts as you can.</p>
     <div id="which" role="group" aria-label="New or returning"><button type="button" data-m="join">New player</button><button type="button" data-m="login">Log in</button></div>
     <form id="nameForm"><p id="formHint" hidden></p>
@@ -24,11 +26,12 @@
       <label id="agreeRow"><input type="checkbox" id="agree"><span>I'm 16 or over and agree to the <a href="/privacy.html#rules" target="_blank" rel="noopener">house rules</a>. The <a href="/privacy.html" target="_blank" rel="noopener">privacy notice</a> says what's kept.</span></label>
       <p id="nameMsg" role="alert"></p>
       <button class="go" id="play">Create account and play</button><button type="button" class="quiet" id="forgot" hidden>Forgotten your password?</button><button type="button" class="quiet" id="nameBack" hidden>Cancel</button></form>
+    <button type="button" id="guest">Just play 501, Killer or Around the Clock</button>
   </div>
 </section>
 
 <section id="home" hidden aria-label="Home">
-  <header><h1>The Daily Oche</h1><p id="hDay"></p></header>
+  <header><h1>The Oche</h1><p id="hDay"></p></header>
   <div id="hStage"><div id="hText"><p id="hTop"></p><p id="hNum"></p><p id="hSub"></p></div><button type="button" id="hBoard" aria-label="Show the next leg"></button></div>
   <p id="hCap" aria-live="off"></p>
   <div id="hGo"><button class="go" id="hMain"></button><div class="pair" id="hMore" hidden><button id="hResult">See my result</button><button id="hShare">Share it</button></div></div>
@@ -37,6 +40,7 @@
     <section><h2>Your week</h2><p class="aside" id="streak"></p><ol id="week"></ol></section>
     <section><h2>Today's board</h2><button class="quiet aside" id="hTable">See all</button><ol id="hRows"></ol></section>
     <section><h2>Past challenges</h2><button class="quiet aside" id="hAll">Calendar</button><p id="hFree"></p><div id="hPast"></div></section>
+    <section><h2>On your own board</h2><button class="quiet aside" id="hGames">All games</button><div id="hLocal"><button data-k="501"><b>501</b></button><button data-k="killer"><b>Killer</b></button><button data-k="clock"><b>Clock</b></button></div></section>
     <section><h2>Private leagues</h2><div id="hLeagues"></div></section>
   </div>
 </section>
@@ -68,7 +72,7 @@
   <h2 id="boardHead">Today</h2>
   <div id="tabs" role="group" aria-label="Choose a leaderboard"></div>
   <div id="view" role="group" aria-label="Period" hidden><button data-w="today">Today</button><button data-w="week">This week</button></div>
-  <button id="only" role="switch" aria-checked="false"><span>Confirmed scores only</span><i aria-hidden="true"></i></button>
+  <button id="only" class="switch" role="switch" aria-checked="false"><span>Confirmed scores only</span><i aria-hidden="true"></i></button>
   <ol id="rows"></ol><p id="note" role="status"></p>
   <div id="tools" hidden><p id="points"></p><div class="pair"><button class="go" id="invite">Invite mates</button><button id="leave">Leave league</button></div></div>
   <div id="add" hidden>
@@ -77,7 +81,39 @@
   </div>
 </section>
 
+<section id="games" class="page" hidden>
+  <h2>Games</h2>
+  <button class="tile day" id="tile-day"><span><b>Today's ten</b><small></small></span></button>
+  <div class="tiles">
+    <button class="tile x" id="tile-501"><b>501</b><small></small></button>
+    <button class="tile k" id="tile-killer"><b>Killer</b><small></small></button>
+    <button class="tile c" id="tile-clock"><b>Around the Clock</b><small></small></button>
+    <button class="tile p" id="tile-past"><b>Past challenges</b><small></small></button>
+  </div>
+  <p class="small">501, Killer and Around the Clock are for everyone round the board, passing one phone. They need no account or signal, and stay on this phone.</p>
+</section>
+
+<section id="setup" class="page" hidden>
+  <button class="up" id="setBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
+  <h2 id="setName"></h2><p id="setSay"></p>
+  <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><button type="button" id="setAdd">Add a player</button><div id="setOptions"></div><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
+</section>
+
+<section id="local" hidden>
+  <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button class="quiet" id="locUndo">Undo</button></div></header>
+  <div id="locPlay">
+    <div id="p-501" hidden><ol id="x-scores"></ol>
+      <div id="x-stage"><div><p id="x-who"></p><p id="x-left"></p><ul id="x-way" aria-label="Suggested finish"></ul></div><div id="x-board"></div></div>
+      <div id="x-pad"><div class="read"><p id="x-msg" role="status"></p><output id="x-entry"></output></div><button id="x-out"></button><div id="x-keys" class="keys"></div></div></div>
+    <div id="p-killer" hidden><div class="turn"><p class="big" id="k-who"></p><p id="k-say"></p></div><div id="k-rows"></div><div class="foot"><div id="k-dots"></div><div class="pair"><button id="k-miss">Miss</button><button id="k-end">End turn</button></div></div></div>
+    <div id="p-clock" hidden><div class="turn"><p class="big" id="c-who"></p><p id="c-tot"></p></div><div id="c-stage"><p id="c-num"></p><div id="c-board"></div></div><ol id="c-rows"></ol>
+      <div class="foot"><div id="c-dots"></div><button class="go" id="c-hit"></button><div class="pair" id="c-more"><button id="c-dbl">Double</button><button id="c-tre">Treble</button></div><button id="c-miss">Miss</button></div></div>
+  </div>
+  <div id="won" hidden><div class="rays" aria-hidden="true"></div><p id="wonTop"></p><p id="wonName"></p><p id="wonSub"></p><ol id="wonRows"></ol><button class="go" id="wonAgain">Play again</button><div class="pair"><button id="wonMenu">Games</button><button id="wonShare">Share it</button></div><button class="quiet" id="wonUndo">That last dart was wrong</button></div>
+</section>
+
 <section id="days" class="page" hidden>
+  <button class="up" id="daysBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
   <h2>Past challenges</h2><p id="dFree"></p>
   <div id="month"><button id="mPrev" aria-label="Month before"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><p id="mName" role="status"></p><button id="mNext" aria-label="Month after"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
   <ol id="cal"></ol><button class="go" id="lucky">Pick one for me</button>
@@ -89,9 +125,10 @@
   <div id="stats"></div>
   <div id="secureMe" hidden><p><b>Set a password to keep your player.</b> Without one, you can only play on this browser.</p><button class="go" id="setPass">Set a password</button></div>
   <div id="proRow"><p id="proSay"></p><button class="go" id="proOpen">See Pro</button></div>
-  <div id="remind" hidden><button id="remindOn" role="switch" aria-checked="false"><span>Remind me to play each day</span><i aria-hidden="true"></i></button><label id="remindWhen" hidden>At <input type="time" id="remindAt" value="19:00"></label></div>
+  <button id="refOn" class="switch" role="switch" aria-checked="true"><span>Referee calls the scores</span><i aria-hidden="true"></i></button>
+  <div id="remind" hidden><button id="remindOn" class="switch" role="switch" aria-checked="false"><span>Remind me to play each day</span><i aria-hidden="true"></i></button><label id="remindWhen" hidden>At <input type="time" id="remindAt" value="19:00"></label></div>
   <p class="pair" id="account"><button id="rename">Change my name</button><button id="logout">Log out</button></p>
-  <h2>How to play</h2>
+  <h2>How today's ten works</h2>
   <ol id="how">
     <li><b>Play ten short legs at your own board.</b> Each starts on a random number, and everyone gets the same ten.</li>
     <li><b>Key in your score after every visit.</b> It comes off your number. The finish on the board is only a suggestion.</li>
@@ -110,7 +147,7 @@
 
 <nav id="nav" hidden aria-label="Main">
   <button data-v="home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>Home</button>
-  <button data-v="days"><svg viewBox="0 0 24 24"><path d="M3 5.500h18V21H3zM3 10.500h18M8 2.500v5M16 2.500v5"/></svg>Past days</button>
+  <button data-v="games"><svg viewBox="0 0 24 24"><path d="M3.500 3.500h7v7h-7zM13.500 3.500h7v7h-7zM3.500 13.500h7v7h-7zM13.500 13.500h7v7h-7z"/></svg>Games</button>
   <button data-v="table"><svg viewBox="0 0 24 24"><path d="M3 21v-8h5.5v8M8.500 21V4h7v17M15.500 21v-6H21v6M2 21h20"/></svg>Leaderboard</button>
   <button data-v="you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.500"/><path d="M3.500 21c1-5 4.500-7 8.500-7s7.500 2 8.500 7"/></svg>You</button>
 </nav>
@@ -140,7 +177,7 @@
 </dialog>
 
 <dialog id="live" aria-labelledby="liveTarget">
-  <header><p id="liveRound"></p><div><button class="quiet" id="liveVoice" aria-pressed="true">Voice on</button><button class="quiet" id="liveStop">Stop</button></div></header>
+  <header><p id="liveRound"></p><div><button class="quiet" id="liveVoice" aria-pressed="true">Referee on</button><button class="quiet" id="liveStop">Stop</button></div></header>
   <div id="liveBody"><div id="liveView"><video id="liveCam" playsinline muted></video></div>
     <div id="liveInfo"><p id="liveTarget"></p><p id="liveRoute"></p><ul id="liveDarts" aria-label="Darts in the board"></ul><p id="liveMsg" role="status"></p>
       <select id="livePick" aria-label="Camera" hidden></select>
@@ -159,6 +196,8 @@
   <p id="proCost"></p><p id="proMsg" role="status"></p>
   <button class="go" id="proBuy">Get Pro</button><button class="quiet" id="proRestore">Restore purchase</button>
 </dialog>
+
+<dialog id="out" aria-labelledby="outHead"><h2 id="outHead"></h2><p id="outSay"></p><div id="outDarts"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button></div><button id="outBust">It wasn't on a double</button><button class="quiet" id="outBack">Back</button></dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>
 <script type="module" src="app.js"></script>

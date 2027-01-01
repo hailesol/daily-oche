@@ -1,6 +1,9 @@
 import {ORDER,RINGS,HALF,bed,finish,fewest,fitsOut,isDouble} from './rules.js';
 import {look,warmUp,choose,flatten} from './spot.js';
 import {watch} from './watch.js';
+import {call as shout,hush,calling,setCalling} from './ref.js';
+import {localGames} from './local.js';
+import {fewest as canOut} from './rules.js';
 const $=i=>document.getElementById(i),N=10,PX=800;
 const IMPOSSIBLE=[163,166,169,172,173,175,176,178,179];
 const el=(tag,text='',cls='')=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;return x};
@@ -20,7 +23,7 @@ function board(route){
   for(const b of [...new Set(route)]){const [x,y]=(/^(25|Bull)$/.test(b)?[0,b==='25'?-34:0]:pt({T:100,D:161,S:130}[b[0]],ORDER.indexOf(+b.slice(1))*18).split(' ')).map(Number),w=by[b].length*8+8;
     s+=`<g class="pin" style="animation-delay:${.1+.12*k++}s"><rect x="${x-w}" y="${y-16}" width="${2*w}" height="32" rx="16" fill="#170c0b" stroke="#ffe14a" stroke-width="3"/><text x="${x}" y="${y}" dy=".34em" text-anchor="middle" font-family="Passion One,Impact,sans-serif" font-size="25" fill="#ffe14a">${by[b].join('+')}</text></g>`}
   return `<svg viewBox="-206 -206 412 412" role="img" aria-label="Dartboard. ${route.length?'Aim for '+route.join(', '):''}">${s}</svg>`}
-$('heroBoard').innerHTML=board([]);
+$('heroBoard').innerHTML=$('bootBoard').innerHTML=board([]);
 
 /* ---- talking to the server, which owns the game ---- */
 /* the iPhone app adds the App Store, vibration and reminders; on the web these do nothing */
@@ -45,7 +48,7 @@ const titled=()=>S.past?dayName(S.date,{weekday:'short',day:'numeric',month:'sho
 
 /* ---- small pieces of interface ---- */
 let toastT;function toast(t,ms=2600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,ms)}
-function ask(text,yes){$('askText').textContent=text;$('askYes').textContent=yes;$('ask').returnValue='';$('ask').showModal();
+function ask(text,yes,no='Cancel'){$('askText').textContent=text;$('askYes').textContent=yes;$('askNo').textContent=no;$('ask').returnValue='';$('ask').showModal();
   return new Promise(ok=>$('ask').addEventListener('close',()=>ok($('ask').returnValue==='yes'),{once:true}))}
 $('askYes').onclick=()=>$('ask').close('yes');$('askNo').onclick=()=>$('ask').close('');
 async function share(text,url){if(bridge)return void native('share',{text:url?text+'\n'+url:text}).catch(()=>{}); // the phone's own share sheet where there is one, otherwise copy
@@ -55,15 +58,24 @@ function cheer(n,darts){$('cheerN').textContent=n;$('cheerT').textContent=`check
   return new Promise(ok=>{const end=()=>{clearTimeout(t);$('cheer').hidden=true;ok()},t=setTimeout(end,1300);$('cheer').onclick=end})}
 
 /* ---- drawing ---- */
+const DEPTH={home:0,games:0,table:0,you:0,setup:1,days:1,play:2,local:2},FREE=['games','setup','local']; // FREE: open without an account
+function slide(fn,from,to){ // deeper screens push in from the right, going back reverses it, and tabs cross-fade
+  const a=DEPTH[from],b=DEPTH[to];if(from===to||!document.startViewTransition||matchMedia('(prefers-reduced-motion:reduce)').matches||document.hidden)return fn();
+  document.documentElement.dataset.move=b>a?'in':b<a?'back':'tab';const t=document.startViewTransition(fn);t.ready.catch(()=>{});t.finished.catch(()=>{}).then(()=>delete document.documentElement.dataset.move)}
 function go(v){
   if(v!=='play'&&S?.past&&today){({S,at}=today);linkedAt=0;msg=entry='';refresh().then(draw)} // a past challenge is only ever open on the play screen
-  view=v;draw();scrollTo(0,0);if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar()}
-$('nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
+  const from=view;slide(()=>{view=v;draw();scrollTo(0,0)},from,v);
+  if(!S)return;if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar();if(v==='play'&&!S.done)need()}
+const need=()=>{if(S&&!S.done&&canOut(S.left))shout('r'+S.left)};
+$('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
 function draw(){
   const on=!!S&&!editing,fin=on&&S.done,p=on&&view==='play';
-  document.body.dataset.view=on?(fin&&p?'over':view):'start';$('home').hidden=!on||view!=='home';$('days').hidden=!on||view!=='days';
-  $('start').hidden=on||!booted;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on||!!camKey||p&&!fin;
-  for(const b of $('nav').children)b.dataset.v===(view==='play'?S?.past?'days':'home':view)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  const free=!editing&&FREE.includes(view);$('boot').hidden=booted;$('games').hidden=view!=='games'||editing;$('setup').hidden=view!=='setup'||editing;$('local').hidden=view!=='local'||editing;
+  document.body.dataset.view=free?view:on?(fin&&p?'over':view):'start';$('home').hidden=!on||view!=='home';$('days').hidden=!on||view!=='days';
+  $('start').hidden=on||!booted||free;$('guest').hidden=editing;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on&&view!=='games'&&view!=='setup'||editing||!!camKey||p&&!fin||view==='local';
+  for(const b of $('nav').children)b.dataset.v===(view==='play'?S?.past?'games':'home':view==='days'||view==='setup'?'games':view)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  if(view==='games'){local.hub();$('tile-day').querySelector('small').textContent=S?S.done?`Done in ${S.thrown} darts`:S.visits?`Carry on, leg ${S.cleared+1} of ${N}`:'Same numbers for everyone. Fewest darts wins.':'Same numbers for everyone. Log in to play.';$('tile-past').querySelector('small').textContent=S?S.pro?'Play as many as you like.':`${S.free} of 3 free plays left today.`:'Every day you missed. Log in to play.'}
+  if(view==='setup')local.drawSetup();if(view==='local')local.draw();$('refOn').setAttribute('aria-checked',calling());
   if(!on)return;
   if(p&&!fin){
     const i=S.cleared,l=S.legs[i],n=S.left,way=finish(n);
@@ -110,20 +122,21 @@ async function enter(){
   const n=+entry,was=S.left;
   if(n>180||IMPOSSIBLE.includes(n)){entry='';msg=`${n} can't be scored with three darts.`;draw();return shake()}
   if(n===was&&fewest(n))return openShot(n);
-  const good=await send('visit',{score:n},()=>told(n,was));draw();if(good&&was-n<2)shake()}
+  const good=await send('visit',{score:n},()=>told(n,was));draw();if(good)scoreCall(n,was);if(good&&was-n<2)shake()}
+const scoreCall=(n,was)=>shout(was-n<2?'bust':n,canOut(S.left)?'r'+S.left:null),legCall=i=>shout(S.done?'match':'leg'+(i+1),!S.done&&canOut(S.left)?'r'+S.left:null);
 const told=(n,was)=>was-n<2?`Bust. Back to ${was}.`:n?`${n} scored, ${was-n} left.`:`Nothing scored, still ${was}.`;
 async function checkout(n,darts,extra={}){const i=S.cleared,good=await send('visit',{score:n,out:true,darts,...extra},()=>'');
-  if(good){shut();await cheer(n,S.legs[i].darts)}
+  if(good){shut();legCall(i);await cheer(n,S.legs[i].darts)}
   draw();return good}
 function press(k){if(k==='Enter')return enter();msg='';
   if(k==='Backspace')entry=entry.slice(0,-1);else if(entry.length<3)entry=entry==='0'?k:entry+k;
   draw()}
-$('keys').innerHTML=['1','2','3','4','5','6','7','8','9','Backspace','0','Enter'].map(k=>`<button type="button" data-k="${k}" ${k==='Enter'?'class="go"':''} ${k==='Backspace'?'aria-label="Delete digit"':''}>${k==='Backspace'?'Del':k}</button>`).join('');
+$('keys').innerHTML=$('x-keys').innerHTML=['1','2','3','4','5','6','7','8','9','Backspace','0','Enter'].map(k=>`<button type="button" data-k="${k}" ${k==='Enter'?'class="go"':''} ${k==='Backspace'?'aria-label="Delete digit"':''}>${k==='Backspace'?'Del':k}</button>`).join('');
 $('keys').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);press(b.dataset.k)}};
 $('gotit').onclick=()=>{if(!busy&&fewest(S.left))openShot(S.left)};
-addEventListener('keydown',e=>{if(!S||editing||view!=='play'||S.done||!$('cheer').hidden||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input')||e.target.closest('button')&&e.key==='Enter')return;
+addEventListener('keydown',e=>{if(view==='local'&&!document.querySelector('dialog[open]')&&!(e.target.closest('button')&&e.key==='Enter')&&(/^[0-9]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter')&&!e.metaKey&&!e.ctrlKey&&local.press(e.key))return e.preventDefault();if(!S||editing||view!=='play'||S.done||!$('cheer').hidden||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input')||e.target.closest('button')&&e.key==='Enter')return;
   if(/^[0-9]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter'){e.preventDefault();press(e.key)}});
-$('undo').onclick=async()=>{linkedAt=Date.now();await send('undo',{},()=>'Taken back. Key in the right total.');draw()};
+$('undo').onclick=async()=>{hush();linkedAt=Date.now();await send('undo',{},()=>'Taken back. Key in the right total.');draw()};
 
 /* ---- photo of a checkout ---- */
 let used=0,fixing=null,stream=null,claim=0,marks=[],zoom=null,scan=0,turn=0,auto=false,found=true;
@@ -191,14 +204,14 @@ $('confirm').onclick=async()=>{if(fixing){const f=fixing,m=marks;shut();return f
   const n=claim;$('confirm').disabled=true;$('shotMsg').textContent='Saving…';
   const before=S.cleared;if(!await checkout(n,used,{marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
 $('noPhoto').onclick=async()=>{if(!used){$('shotMsg').textContent='First say how many darts you used.';$('used').classList.remove('nudge');void $('used').offsetWidth;$('used').classList.add('nudge');return}const n=claim,d=used;shut();await checkout(n,d)};
-$('notDouble').onclick=async()=>{const n=claim;shut();await send('visit',{score:n},()=>`Bust, it has to finish on a double. Back to ${n}.`);draw();shake()};
+$('notDouble').onclick=async()=>{const n=claim;shut();await send('visit',{score:n},()=>`Bust, it has to finish on a double. Back to ${n}.`);draw();shout('bust',canOut(S.left)?'r'+S.left:null);shake()};
 $('shotBack').onclick=()=>{if(fixing){const f=fixing;shut();return f(null)}shut();entry='';msg='';draw()};
 
 /* ---- auto-score: a camera that stays put and reads every visit ---- */
-let eye=null,liveStream=null,lock=null,voice=store.get('daily-oche-voice')!=='0',wakeT=0;
+let eye=null,liveStream=null,lock=null,wakeT=0;
 let inBoard=null,peak=null,scored=false,sending=false,off=0; // off: darts this visit that missed the board or fell out; what is in the board now, the fullest it has been this visit, and whether that visit is already in
 const sumOf=d=>d.reduce((a,m)=>a+bed(...m)[1],0),beds=d=>d.map(m=>bed(...m)[0]);
-function say(t){if(!voice||!window.speechSynthesis)return;speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='en-GB';u.rate=1.05;speechSynthesis.speak(u)}
+const say=(...c)=>shout(...c),wants=()=>S.done||!canOut(S.left)?null:'r'+S.left;
 const status=t=>$('liveMsg').textContent=t;
 function drawLive(){const d=inBoard?beds(inBoard.darts):[],in_=inBoard&&!scored?sumOf(inBoard.darts):0,rest=S.left-in_,slots=[...d,...Array(off).fill('Miss')],way=rest>1&&slots.length<3&&!scored?finish(rest):rest>1?finish(rest):null;
   $('liveRound').textContent=S.done?'All ten checked out':`Leg ${S.cleared+1} of ${N}, ${spent()} darts`;$('liveTarget').textContent=S.done?spent():rest===0&&inBoard?.dbl?0:rest<2?'Bust':rest;
@@ -219,12 +232,12 @@ async function startCam(id){
 $('livePick').onchange=e=>startCam(e.target.value).catch(()=>status("That camera didn't open. Pick another."));
 async function awake(){try{lock=await navigator.wakeLock?.request('screen')}catch{}}
 document.addEventListener('visibilitychange',()=>{if(!document.hidden&&$('live').open)awake()});
-$('useThis').onclick=async()=>{$('auto').close();inBoard=peak=null;scored=false;off=0;$('liveVoice').textContent=voice?'Voice on':'Voice off';$('live').showModal();drawLive();status('Opening the camera…');awake();
-  say(S.done?'All ten are done':`You need ${S.left}`);
+$('useThis').onclick=async()=>{$('auto').close();inBoard=peak=null;scored=false;off=0;$('liveVoice').textContent=calling()?'Referee on':'Referee off';$('live').showModal();drawLive();status('Opening the camera…');awake();
+  say('on',wants());
   try{if(!navigator.mediaDevices?.getUserMedia)throw 0;await startCam()}catch{status("The camera didn't open. Allow it in your browser's settings, then try again.")}};
 $('liveStop').onclick=()=>$('live').close();
-$('live').addEventListener('close',()=>{clearTimeout(ghostT);ghosts=[];lastIn=null;eye?.stop();eye=null;liveStream?.getTracks().forEach(t=>t.stop());liveStream=null;lock?.release?.();lock=null;window.speechSynthesis?.cancel();draw()});
-$('liveVoice').onclick=()=>{voice=!voice;store.set('daily-oche-voice',voice?'1':'0');$('liveVoice').textContent=voice?'Voice on':'Voice off';$('liveVoice').setAttribute('aria-pressed',voice);if(!voice)window.speechSynthesis?.cancel()};
+$('live').addEventListener('close',()=>{clearTimeout(ghostT);ghosts=[];lastIn=null;eye?.stop();eye=null;liveStream?.getTracks().forEach(t=>t.stop());liveStream=null;lock?.release?.();lock=null;hush();draw()});
+$('liveVoice').onclick=()=>{setCalling(!calling());$('liveVoice').textContent=calling()?'Referee on':'Referee off';$('liveVoice').setAttribute('aria-pressed',calling())};
 let ghosts=[],lastIn=null,done={darts:[],at:0},ghostT=0;
 const near=(a,b,by)=>Math.hypot(a[0]-b[0],a[1]-b[1])<by;
 async function seenBoard(b){
@@ -241,9 +254,9 @@ async function seenBoard(b){
   if(!peak||n>=peak.darts.length)peak=b;
   drawLive();await judge(b,n===had&&b.change>2)}
 async function judge(b,odd){const n=b.darts.length+off,s=sumOf(b.darts),rest=S.left-s,check="I'm not certain about this one. Check it before you pull your darts.";
-  if(rest===0&&b.dbl&&fewest(s)){if(b.sure)return score(b);status(`${s} checkout? ${check}`);return say('Checkout? Check the board')}
-  if(rest<2){status(b.sure?'Bust. Pull your darts.':`Bust? ${check}`);return say(b.sure?'Bust':'Bust? Check the board')}
-  if(n>=3){status(`${s} scored, ${rest} left. ${b.sure?'Pull your darts to save it, or fix it first.':check}`);return say(b.sure?String(s):`${s}, but check it`)}
+  if(rest===0&&b.dbl&&fewest(s)){if(b.sure)return score(b);status(`${s} checkout? ${check}`);return say('check')}
+  if(rest<2){status(b.sure?'Bust. Pull your darts.':`Bust? ${check}`);return say(b.sure?'bust':'check')}
+  if(n>=3){status(`${s} scored, ${rest} left. ${b.sure?'Pull your darts to save it, or fix it first.':check}`);return say(b.sure?s:'check')}
   status(odd?"Something changed, but I still see the same darts. If I've missed one, fix it.":`${s} so far, ${rest} left.`)}
 function photoOf(b){const c=canvas(PX),x=canvas(640);x.putImageData(new ImageData(new Uint8ClampedArray(b.pixels),640,640),0,0);c.drawImage(x.canvas,0,0,PX,PX);
   const im=c.getImageData(0,0,PX,PX);im.data.set(flatten(im.data,PX,b.h));c.putImageData(im,0,0);return c.canvas}
@@ -257,8 +270,8 @@ async function score(b,byHand=false){
   sending=false;eye?.again(); // look afresh: the darts may have come out while that was saving
   if(!good){scored=false;drawLive();return status(msg)}
   lastIn={...b,off:b.darts.length?off:0};setTimeout(()=>{if($('live').open)drawLive()},20500);drawLive();$('liveInfo').classList.toggle('hit',isHit);
-  if(isHit){const d=S.legs[i].darts;buzz([40,60,90]);status(S.done?`That's all ten, in ${spent()} darts.`:`${s} checked out in ${d} darts. Next, ${S.left}.`);say(S.done?`Game shot! All ten, in ${spent()} darts`:`Game shot, in ${d} darts. Next, ${S.left}`);setTimeout(()=>$('liveInfo').classList.remove('hit'),2500)}
-  else{status(told(s,was));say(was-s<2?`Bust. Back to ${was}`:`${s?s:'No score'}. You need ${S.left}`)}}
+  if(isHit){const d=S.legs[i].darts;buzz([40,60,90]);status(S.done?`That's all ten, in ${spent()} darts.`:`${s} checked out in ${d} darts. Next, ${S.left}.`);legCall(i);setTimeout(()=>$('liveInfo').classList.remove('hit'),2500)}
+  else{status(told(s,was));say(b.darts.length>=3||was-s<2?null:s,wants())}}
 $('liveMiss').onclick=async()=>{off++;const b=inBoard?.darts.length?inBoard:peak;
   if(b){drawLive();return judge(b)}
   if(off<3){drawLive();return status(`${off} off the board.`)}
@@ -326,7 +339,7 @@ $('view').onclick=e=>{const w=e.target.dataset.w;if(w){week=w==='week';boards()}
 $('newForm').onsubmit=async e=>{e.preventDefault();if(await act('league/new',{name:$('lname').value})===true)$('lname').value=''};
 $('joinForm').onsubmit=async e=>{e.preventDefault();if(await act('league/join',{code:$('lcode').value.trim()})===true)$('lcode').value=''};
 $('leave').onclick=async()=>{const n=leagues.find(l=>l.code===scope)?.name;if(await ask(`Leave ${n}?`,'Leave'))act('league/remove',{code:scope})};
-$('invite').onclick=()=>share(`Join my darts league, ${leagues.find(l=>l.code===scope)?.name}, on The Daily Oche`,SITE+'/?join='+scope);
+$('invite').onclick=()=>share(`Join my darts league, ${leagues.find(l=>l.code===scope)?.name}, on The Oche`,SITE+'/?join='+scope);
 let invite=new URLSearchParams(location.search).get('join');
 async function joinInvite(){if(!invite||!S)return;const c=invite;invite=null;history.replaceState(null,'','/');const r=await act('league/join',{code:c});if(r===402)invite=c;if(r===true)toast(`You're in ${leagues.find(l=>l.code===c.toUpperCase())?.name}`)}
 
@@ -335,8 +348,7 @@ const still=matchMedia('(prefers-reduced-motion:reduce)');let leg=0,shownLeg='',
 function darts(route){ // the suggested darts, seen from the oche
   const seen={};return route.map((b,i)=>{let [x,y]=(b==='Bull'||b==='25'?[0,b==='25'?-11:0]:pt({T:100,D:161,S:130}[b[0]],ORDER.indexOf(+b.slice(1))*18).split(' ')).map(Number);const k=seen[b]=(seen[b]??-1)+1;x+=k*13;y-=k*9;
     return `<g class="dart" style="animation-delay:${.35+.5*i}s"><g transform="translate(${x} ${y}) rotate(${(i*37+x)%50-25})"><path d="M-15-15L15 15M15-15L-15 15" stroke="#170c0b" stroke-width="11" stroke-linecap="round"/><path d="M-15-15L15 15M15-15L-15 15" stroke="#f7ead0" stroke-width="5.500" stroke-linecap="round"/><circle r="5" fill="#170c0b"/><circle r="2.500" fill="#ffe14a"/></g></g>`}).join('')}
-const plainBoard=board([]);
-function litBoard(route){return board(route).replace(/<g class="pin"[\s\S]*?<\/g>/g,'').replace('</svg>',darts(route)+'</svg>')}
+function litBoard(route,thrown=true){return board(route).replace(/<g class="pin"[\s\S]*?<\/g>/g,'').replace('</svg>',(thrown?darts(route):'')+'</svg>')}
 function showLeg(){const l=S.legs[S.done?leg%N:S.cleared],n=S.done?l.start:S.left,key=S.date+n+'/'+(S.done?leg%N:'');if(shownLeg===key)return;shownLeg=key;
   const way=finish(n);$('hBoard').innerHTML=litBoard(way||[]);
   $('hCap').textContent=S.done?`Leg ${leg%N+1}: ${n} in ${l.darts} ${l.darts===1?'dart':'darts'}`:way?`Try ${way.map(plain).join(', ')}`:'Score first to leave a finish'}
@@ -402,7 +414,7 @@ async function owed(){if(bridge&&S&&!S.pro&&store.get('daily-oche-owed')==='1')t
 let remindKey='';
 function reminders(force){if(!bridge||!S||S.past)return;const on=store.get('daily-oche-remind')==='1',t=store.get('daily-oche-remind-at')||'19:00';$('remind').hidden=false;$('remindOn').setAttribute('aria-checked',on);$('remindWhen').hidden=!on;$('remindAt').value=t;
   const k=[on,t,S.date,S.done].join();if(k===remindKey&&!force||!on&&!force)return Promise.resolve();remindKey=k;const [h,m]=t.split(':').map(Number);return native('remind',{on,hour:h,minute:m,skipToday:S.done})}
-$('remindOn').onclick=async()=>{const on=store.get('daily-oche-remind')!=='1';store.set('daily-oche-remind',on?'1':'0');const r=await Promise.resolve(reminders(true)).catch(()=>null);if(on&&r&&!r.ok){store.set('daily-oche-remind','0');reminders(true);toast('Allow notifications for The Daily Oche in Settings first.',5000)}};
+$('remindOn').onclick=async()=>{const on=store.get('daily-oche-remind')!=='1';store.set('daily-oche-remind',on?'1':'0');const r=await Promise.resolve(reminders(true)).catch(()=>null);if(on&&r&&!r.ok){store.set('daily-oche-remind','0');reminders(true);toast('Allow notifications for The Oche in Settings first.',5000)}};
 $('remindAt').onchange=()=>{if($('remindAt').value){store.set('daily-oche-remind-at',$('remindAt').value);reminders(true)}};
 
 /* ---- name, devices, sharing ---- */
@@ -440,7 +452,14 @@ $('goneForm').onsubmit=async e=>{e.preventDefault();$('goneYes').disabled=true;$
   catch(x){$('goneMsg').textContent=x.message}$('goneYes').disabled=false};
 $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
   try{await call('logout',{});try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
-const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Daily Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
+$('tile-day').onclick=()=>go(S?'play':'home');$('tile-past').onclick=()=>go(S?'days':'home');$('hGames').onclick=()=>go('games');$('hLocal').onclick=e=>{const b=e.target.closest('button');if(b)$('tile-'+b.dataset.k).click()};$('guest').onclick=()=>go('games');$('setBack').onclick=$('daysBack').onclick=()=>{buzz(8);go('games')};$('refOn').onclick=()=>{setCalling(!calling());draw()};
+const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
+
+const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view});
+{ // swipe in from the left edge to go back, where there's no browser to do it
+  let x=null,y=0;const alone=bridge||matchMedia('(display-mode:standalone)').matches;
+  if(alone){addEventListener('touchstart',e=>{const t=e.touches[0];x=e.touches.length===1&&t.clientX<26?t.clientX:null;y=t.clientY},{passive:true});
+    addEventListener('touchend',e=>{if(x===null)return;const t=e.changedTouches[0];if(t.clientX-x>80&&Math.abs(t.clientY-y)<70&&!document.querySelector('dialog[open]')){const b={play:'back',local:'locBack',setup:'setBack',days:'daysBack'}[view];if(b&&!$(b).hidden)$(b).click()}x=null},{passive:true})}}
 
 /* ---- start up, keep fresh ---- */
 async function wake(){
@@ -452,8 +471,9 @@ setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
 {
   const q=location.search,cam=new URLSearchParams(q).get('cam');
   if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;const day=new URLSearchParams(q).get('day');take(await call('state'+(day?'?past=1&date='+encodeURIComponent(day):'')));view='play';booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
-  if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message}
-  if(!S){form(store.get('daily-oche-been')?'login':'join')}
+  if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message;if(e.status===0){view='games';toast("You're offline. 501, Killer and Around the Clock still work.",5000);const t=setInterval(async()=>{if(S)return clearInterval(t);try{take(await call('state'));clearInterval(t);draw();fillHome();loadLeagues()}catch(x){if(x.status===401)clearInterval(t)}},15000)}}
+  if(!S&&view!=='games'){form(store.get('daily-oche-been')?'login':'join')}
   if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten checkouts each day. Fewest darts wins."}
+  if(!S&&view==='games')form(store.get('daily-oche-been')?'login':'join');
   booted=true;draw();if(!camKey){if(S)fillHome();await loadLeagues();if(S&&view==='home')drawHome();await joinInvite();owed();reminders()}
 }
