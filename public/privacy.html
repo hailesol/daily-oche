@@ -5,7 +5,7 @@
 <meta name="description" content="What The Daily Oche keeps about you, why, for how long, and the rules of the house.">
 <meta name="theme-color" content="#170c0b"><link rel="stylesheet" href="style.css">
 <style>
-body{background:var(--ink)}article{max-width:680px;margin:auto;padding:24px 16px 64px}h1{font-size:52px;margin:18px 0 10px}h2{font-size:32px;margin:36px 0 10px}p{margin-bottom:12px}
+body{background:var(--ink)}article{max-width:680px;margin:auto;padding:calc(24px + var(--top)) 16px 64px}h1{font-size:52px;margin:18px 0 10px}h2{font-size:32px;margin:36px 0 10px}p{margin-bottom:12px}
 article ul{display:grid;gap:10px;margin-bottom:12px}article li{padding-left:18px;position:relative}article li::before{content:"";position:absolute;left:0;top:.55em;width:8px;height:8px;border-radius:50%;background:var(--hot)}
 .back{display:inline-block;font-weight:600;padding:10px 0}.short{background:var(--red);border-radius:14px;padding:16px}.short p:last-child{margin:0}
 </style></head><body><article>
@@ -23,6 +23,8 @@ article ul{display:grid;gap:10px;margin-bottom:12px}article li{padding-left:18px
 <li><b>Your account:</b> your nickname, when you joined, and scrambled versions of your password and recovery code that can't be read back. This is needed to log you in.</li>
 <li><b>Your game:</b> every score you enter, your results and the leagues you're in. This is needed to run the game and the leaderboards.</li>
 <li><b>Where your darts landed,</b> for checkouts you confirm with a photo. It's a set of positions on the board, not a picture, and it's there to keep scores honest.</li>
+<li><b>Pro purchases:</b> if you buy Pro, Apple's reference number for the purchase, so it stays with your account. Apple handles the payment. The game never sees your card, name or Apple Account.</li>
+<li><b>Reports:</b> if you report a name, which name it was and that you reported it.</li>
 <li><b>Security records:</b> a scrambled form of your internet address, used to limit new accounts and password guessing.</li>
 </ul>
 <p>Accounts and scores are used because the game can't work without them (in legal terms, to perform a contract with you). Dart positions and security records are used for the legitimate interest of keeping the game fair and safe. You have the right to object to that use.</p>
@@ -35,13 +37,14 @@ article ul{display:grid;gap:10px;margin-bottom:12px}article li{padding-left:18px
 <li><b>Everyone</b> can see your nickname and today's score on the leaderboard.</li>
 <li><b>People in your leagues</b> can also see your points for the week.</li>
 <li><b>The person who runs the game</b> can see what's stored, but never your password. An AI assistant, Claude by Anthropic, helps maintain the game and can see stored data while doing that work.</li>
+<li><b>Apple</b> handles payment for Pro and tells the game if a purchase is refunded.</li>
 <li><b>Cloudflare</b> hosts the game and its database, and keeps short-lived technical logs. The database was set up in Western Europe. Cloudflare is a US company with a worldwide network, so some handling can happen outside the UK, under the safeguards in its data protection terms.</li>
 </ul>
 
 <h2>How long it is kept</h2>
 <ul>
 <li><b>Security records:</b> deleted within about two days.</li>
-<li><b>Your account, scores and dart positions:</b> until you delete your account.</li>
+<li><b>Your account, scores, dart positions, reports and Pro purchase reference:</b> until you delete your account. The reference for a refunded purchase goes at the same time.</li>
 <li><b>Backups:</b> deleted data can stay in the host's automatic backups for up to 30 days.</li>
 </ul>
 
@@ -55,11 +58,12 @@ article ul{display:grid;gap:10px;margin-bottom:12px}article li{padding-left:18px
 <h1 id="rules" style="margin-top:56px">House rules</h1>
 <ul>
 <li><b>You need to be 16 or over</b> to have an account.</li>
-<li><b>Play it straight.</b> Only enter scores you've really thrown, at a real board, today.</li>
+<li><b>Play it straight.</b> Only enter scores you've really thrown, at a real board.</li>
+<li><b>See a rude name?</b> Tap it on the leaderboard to report it. It's hidden from you straight away.</li>
 <li><b>Keep nicknames and league names clean,</b> and don't pretend to be somebody else.</li>
 <li><b>One account each.</b> Keep your password and recovery code to yourself.</li>
 <li><b>Darts are sharp.</b> You're responsible for your own board and for playing safely. Keep people and pets well clear, including when you set up a camera.</li>
 </ul>
-<p>Scores or accounts that break these rules can be removed. The game is free, for fun and without prizes. It's offered as it is: it may change, make mistakes or be unavailable at times. Nothing here takes away rights you have by law.</p>
+<p>Scores or accounts that break these rules can be removed. The game is free to play, with an optional one-off Pro purchase, for fun and without prizes. It's offered as it is: it may change, make mistakes or be unavailable at times. Nothing here takes away rights you have by law.</p>
 <p>Players marked Computer on the leaderboard are made up by the game to give you a score to beat.</p>
 </article></body></html>

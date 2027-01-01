@@ -23,9 +23,12 @@ function board(route){
 $('heroBoard').innerHTML=board([]);
 
 /* ---- talking to the server, which owns the game ---- */
+/* the iPhone app adds the App Store, vibration and reminders; on the web these do nothing */
+const bridge=window.webkit?.messageHandlers?.oche,SITE=bridge?'https://daily-oche.olih343.workers.dev':location.origin;
+const native=(what,more={})=>bridge?bridge.postMessage({what,...more}):Promise.resolve(null);
 const mem={},store={get(k){try{return localStorage.getItem(k)??mem[k]}catch{return mem[k]}},set(k,v){mem[k]=v;try{localStorage.setItem(k,v)}catch{}}};
 const KEY='daily-oche-key';let camKey=null; // set when this device is only the camera for someone's game
-let S=null,editing=false,view='play',entry='',msg='',busy=false,at=0,booted=false,lastErr=0; // at: when S arrived, for the countdowns
+let S=null,editing=false,view='home',today=null,entry='',msg='',busy=false,at=0,booted=false,lastErr=0; // at: when S arrived, for the countdowns
 async function call(path,body){
   const h={},k=camKey||store.get(KEY);if(k)h.authorization='Bearer '+k;
   let r,d;
@@ -33,34 +36,38 @@ async function call(path,body){
   catch{throw Object.assign(new Error("Can't reach the game. Check your connection and try again."),{status:0})}
   if(!r.ok)throw Object.assign(new Error(d.error||'Something went wrong. Try again.'),{status:r.status});
   return d}
-const take=d=>{S=d;at=Date.now();if(!camKey)store.set('daily-oche-been','1')};
+const take=d=>{S=d;at=Date.now();if(!d.past)today={S,at};if(d.visits)plays[d.date]={date:d.date,darts:d.thrown,cleared:d.cleared,done:d.done,late:d.past};if(!camKey)store.set('daily-oche-been','1')};
 const left=k=>Math.max(0,S[k]-(Date.now()-at));
 const spent=()=>S.thrown,plain=b=>b[0]==='S'?b.slice(1):b,photographed=i=>!!S.photos?.includes(i);
-const buzz=p=>{try{navigator.vibrate?.(p)}catch{}};
+const buzz=p=>{if(bridge)return void native('buzz',{hard:Array.isArray(p)?2:p>=30?1:0}).catch(()=>{});try{navigator.vibrate?.(p)}catch{}};
+const dayName=(d,o={weekday:'short',day:'numeric',month:'short'})=>new Intl.DateTimeFormat('en-GB',{timeZone:'UTC',...o}).format(new Date(d+'T12:00Z')).replace(',',''),shift=(d,n)=>new Date(Date.parse(d+'T12:00Z')+n*864e5).toISOString().slice(0,10);
+const titled=()=>S.past?dayName(S.date,{weekday:'short',day:'numeric',month:'short',...(S.date.slice(0,4)===S.today.slice(0,4)?{}:{year:'numeric'})}):'Day '+S.day,nth=n=>n+(n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th');
 
 /* ---- small pieces of interface ---- */
 let toastT;function toast(t,ms=2600){$('toast').textContent=t;$('toast').hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$('toast').hidden=true,ms)}
 function ask(text,yes){$('askText').textContent=text;$('askYes').textContent=yes;$('ask').returnValue='';$('ask').showModal();
   return new Promise(ok=>$('ask').addEventListener('close',()=>ok($('ask').returnValue==='yes'),{once:true}))}
 $('askYes').onclick=()=>$('ask').close('yes');$('askNo').onclick=()=>$('ask').close('');
-async function share(text,url){ // the phone's own share sheet where there is one, otherwise copy
+async function share(text,url){if(bridge)return void native('share',{text:url?text+'\n'+url:text}).catch(()=>{}); // the phone's own share sheet where there is one, otherwise copy
   if(navigator.share&&matchMedia('(pointer:coarse)').matches)try{await navigator.share({text:url?text+'\n'+url:text});return}catch(e){if(e.name==='AbortError')return}
   const all=url?text+'\n'+url:text;try{await navigator.clipboard.writeText(all);toast('Copied')}catch{toast(all,12000)}}
 function cheer(n,darts){$('cheerN').textContent=n;$('cheerT').textContent=`checked out in ${darts} ${darts===1?'dart':'darts'}`;$('cheer').hidden=false;buzz([40,60,90]);
   return new Promise(ok=>{const end=()=>{clearTimeout(t);$('cheer').hidden=true;ok()},t=setTimeout(end,1300);$('cheer').onclick=end})}
 
 /* ---- drawing ---- */
-function go(v){view=v;draw();scrollTo(0,0);if(v==='table')boards()}
+function go(v){
+  if(v!=='play'&&S?.past&&today){({S,at}=today);linkedAt=0;msg=entry='';refresh().then(draw)} // a past challenge is only ever open on the play screen
+  view=v;draw();scrollTo(0,0);if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar()}
 $('nav').onclick=e=>{const b=e.target.closest('button');if(b)go(b.dataset.v)};
 function draw(){
   const on=!!S&&!editing,fin=on&&S.done,p=on&&view==='play';
-  document.body.dataset.view=on?view:'play';
-  $('start').hidden=on||!booted;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on||!!camKey;
-  for(const b of $('nav').children)b.dataset.v===view?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  document.body.dataset.view=on?(fin&&p?'over':view):'start';$('home').hidden=!on||view!=='home';$('days').hidden=!on||view!=='days';
+  $('start').hidden=on||!booted;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on||!!camKey||p&&!fin;
+  for(const b of $('nav').children)b.dataset.v===(view==='play'?S?.past?'days':'home':view)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   if(!on)return;
   if(p&&!fin){
     const i=S.cleared,l=S.legs[i],n=S.left,way=finish(n);
-    $('day').textContent='Day '+S.day;$('thrown').textContent=`${spent()} darts`;
+    $('day').textContent=titled();$('back').hidden=!!camKey;$('thrown').textContent=`${spent()} darts`;
     $('strip').innerHTML=Array.from({length:N},(_,k)=>`<li class="${k<i?(photographed(k)?'done':'loose'):k===i?'now':''}">${k<i?S.legs[k].darts:k+1}</li>`).join('');
     $('roundNo').textContent=n===l.start?`Leg ${i+1} of ${N}`:`Leg ${i+1} of ${N}, from ${l.start}`;$('target').textContent=n;
     $('route').innerHTML=way?way.map(b=>`<li>${plain(b)}</li>`).join(''):'<li>No finish from here</li>';
@@ -69,27 +76,31 @@ function draw(){
     $('msg').textContent=msg||(l.darts?`${l.darts} darts in this leg so far.`:`Get ${n} down to zero, finishing on a double.`);
     $('entry').textContent=entry;pace()}
   if(p&&fin){
-    const t=spent(),mx=Math.max(...S.legs.map(l=>l.darts)),key=S.date+t;
+    $('overMore').textContent=S.past?'Play another':'Play a past challenge';const t=spent(),mx=Math.max(...S.legs.map(l=>l.darts)),key=S.date+t;
     if($('card').dataset.k!==key){$('card').dataset.k=key;
-      $('overHead').textContent=`Day ${S.day}, all ten checked out`;$('total').textContent=t;
+      $('overHead').textContent=`${titled()}, all ten checked out`;$('total').textContent=t;
       $('overSub').textContent=`darts, ${(t/N).toFixed(1)} a leg`;
       $('card').innerHTML=S.legs.map((l,k)=>`<div class="${photographed(k)?'':'loose'}"><b>${l.start}</b><i style="width:${100*l.darts/mx}%;animation-delay:${k*.04}s">${l.darts}</i></div>`).join('');
       $('key').hidden=S.photos.length>=N;placing()}
     clock()}
+  if(view==='home')drawHome();
+  $('proSay').textContent=S.pro?'You have Pro. Every past challenge and private leagues are yours.':'Play every past challenge and set up private leagues with your mates.';$('proOpen').hidden=S.pro;
   $('secureMe').hidden=S.secure;$('youName').textContent=S.name;const st=S.stats;
   $('stats').replaceChildren(...[['Played',st.played],['Best',st.best??'–'],['Average',st.average??'–'],['Streak',st.streak]].map(([a,b])=>{const d=el('div');d.append(el('p',b),el('span',a));return d}))}
 function pace(){$('undo').hidden=!left('undo')}
-function clock(){const m=Math.ceil(left('next')/6e4);$('next').textContent=`Next ten in ${Math.floor(m/60)}h ${m%60}m`}
+function clock(){if(S.past)return void($('next').textContent=S.pro?'':S.free?`${S.free} free past ${S.free===1?'challenge':'challenges'} left today`:'More free past challenges tomorrow');const m=Math.ceil(left('next')/6e4);$('next').textContent=`Next ten in ${Math.floor(m/60)}h ${m%60}m`}
 setInterval(()=>{if(S&&!editing&&view==='play')S.done?clock():pace()},250);
-async function placing(){$('place').textContent='';try{const d=await call('board?date='+S.date),m=d.rows.find(x=>x.me);if(!m)return;const n=m.rank,th=n%100>10&&n%100<14?'th':['th','st','nd','rd'][n%10]||'th';$('place').textContent=d.players>1?`${n}${th} of ${d.players} so far today`:'First on the board today'}catch{}}
+async function placing(){$('place').textContent='';
+  if(S.past){const w=S.would;if(w)$('place').textContent=w.live?`You came ${nth(w.rank)} of ${w.of} on the day`:`${nth(w.rank)} of ${w.of}, had you played on the day`;return}
+  try{const d=await call('board?date='+S.date),m=d.rows.find(x=>x.me);if(m&&!S.past)$('place').textContent=d.players>1?`${nth(m.rank)} of ${d.players} so far today`:'First on the board today'}catch{}}
 
 /* ---- play ---- */
-async function refresh(){try{take(await call('state'+(S?'?date='+S.date:'')));return true}catch(e){
-  if(e.status===410){try{take(await call('state'));return true}catch{}}
-  return false}}
+const when=()=>'?date='+S.date+(S.past?'&past=1':'');
+async function refresh(){const was=S?.date,mine=d=>{if(S&&S.date!==was)return true;take(d);return true}; // ignore an answer for a day that's no longer on screen
+  try{return mine(await call('state'+(S?when():'')))}catch(e){if(e.status===410&&!S?.past){try{return mine(await call('state'))}catch{}}return false}}
 async function send(path,body,ok){
   if(busy)return false;busy=true;let good=false;
-  try{take(await call(path,{...body,date:S.date,visits:S.visits}));entry='';msg=ok();good=true}
+  try{take(await call(path,{...body,date:S.date,...(S.past?{past:true}:{}),visits:S.visits}));entry='';msg=ok();good=true}
   catch(e){msg=e.message;lastErr=e.status;if([409,410,429].includes(e.status))await refresh();if(e.status===400||e.status===410)entry=''}
   busy=false;return good}
 function shake(){$('pad').classList.remove('miss');void $('pad').offsetWidth;$('pad').classList.add('miss');buzz(60)}
@@ -262,7 +273,7 @@ $('liveFix').onclick=async()=>{let b=inBoard?.darts.length?inBoard:peak||inBoard
 /* a second device as the camera: this one shows a code, then follows along */
 let linkedAt=0,pairT=0,pairUrl='';
 $('useOther').onclick=async()=>{$('autoPick').hidden=true;$('autoPair').hidden=false;$('qr').replaceChildren();$('pairMsg').textContent='Getting a code…';clearInterval(pairT);
-  try{const {code}=await call('pair',{});pairUrl=location.origin+'/?cam='+code;
+  try{const {code}=await call('pair',{});pairUrl=SITE+'/?cam='+code+(S.past?'&day='+S.date:'');
     if(!window.qrcode)await new Promise((ok,no)=>document.head.append(Object.assign(document.createElement('script'),{src:'vendor/qrcode-1.4.4.js',onload:ok,onerror:no})));
     const q=window.qrcode(0,'M');q.addData(pairUrl);q.make();$('qr').innerHTML=q.createSvgTag({scalable:true,margin:0});$('pairMsg').textContent='Waiting for the other phone. The code lasts ten minutes.';
     pairT=setInterval(async()=>{if(!$('auto').open)return clearInterval(pairT);try{if((await call('pair?code='+code)).linked){clearInterval(pairT);$('auto').close();linkedAt=Date.now();toast('Camera linked. Just throw.',4000);draw()}}catch{}},2500)}
@@ -279,7 +290,7 @@ setInterval(async()=>{ // follow the linked camera, and give up after twenty qui
 /* ---- leaderboards and private leagues ---- */
 let leagues=[],scope='',week=false,asked=0,only=store.get('daily-oche-only')==='1'; // scope '' is everyone, '+' is the add screen, otherwise a league code
 function tabs(){
-  $('tabs').replaceChildren(...[{code:'',name:'Everyone'},...leagues,{code:'+',name:'Add a league'}].map(l=>{const b=el('button',l.name);b.setAttribute('aria-pressed',scope===l.code);b.onclick=()=>{scope=l.code;tabs();$('rows').replaceChildren();$('note').textContent='';boards()};return b}));
+  $('tabs').replaceChildren(...[{code:'',name:'Everyone'},...leagues,{code:'+',name:'Add a league'}].map(l=>{const b=el('button',l.name);b.setAttribute('aria-pressed',scope===l.code);b.onclick=()=>{if(l.code==='+'&&!S.pro)return openPro('Private leagues come with Pro.');scope=l.code;tabs();$('rows').replaceChildren();$('note').textContent='';boards()};return b}));
   $('tabs').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
   $('only').hidden=scope==='+';$('only').setAttribute('aria-checked',only);$('add').hidden=scope!=='+';$('tools').hidden=$('view').hidden=!scope||scope==='+';if(scope==='+')$('boardHead').textContent='Private leagues'}
 async function boards(){
@@ -290,7 +301,7 @@ async function boards(){
     for(const b of $('view').children)b.setAttribute('aria-pressed',(b.dataset.w==='week')===week);
     $('boardHead').textContent=sc?d.name:'Today';
     $('rows').replaceChildren(...rows.map(x=>{const idle=!wk&&!x.cleared,li=el('li','',(x.bot?'bot ':'')+(x.me?'me ':'')+(!idle&&x.rank===1&&(!wk||x.points)?'first':'')),who=el('div','','who'),c=el('div','','sc');
-      who.append(x.name);
+      const hid=hidden.includes(x.name);who.append(hid?'Hidden player':x.name);if(!x.me&&!x.bot&&!hid)who.onclick=()=>report(x.name);
       if(x.bot)who.append(el('br'),el('small','Computer','tag'));
       else if(!wk&&x.cleared)who.append(x.photos>=x.cleared?el('small','Confirmed','yes'):el('small',x.photos?`Unconfirmed, ${x.cleared-x.photos} without a photo`:'Unconfirmed, no photos'));
       if(idle)c.append(el('small','Not started'));
@@ -298,23 +309,101 @@ async function boards(){
       if(d.owner&&!x.me&&!wk){const k=el('button','Remove','kick');k.setAttribute('aria-label','Remove '+x.name);k.onclick=async()=>{if(await ask(`Remove ${x.name} from ${d.name}?`,'Remove'))act('league/remove',{code:sc,id:x.id})};c.append(k)}
       li.append(el('span',idle?'–':x.bot?'':x.rank,'n'),who,c);return li}));
     $('points').textContent=sc?(wk?'Each day: 5 points for first, 3 for second, 2 for third, 1 for finishing. Monday to Sunday. ':'')+`League code: ${sc}`:'';
-    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every checkout to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place.`:rows.length?'':'Nobody is on the board yet. Check out a leg and you will be.';
+    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every checkout to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place. Tap a name to report it.`:rows.length?'Tap a name to report it.':'Nobody is on the board yet. Check out a leg and you will be.';
   }catch(e){if(mine!==asked)return;
     if(e.status===404&&sc){scope='';await loadLeagues();return boards()}
     if(e.status===410){await refresh();draw();return}
     $('note').textContent=e.message}}
+const hidden=JSON.parse(store.get('daily-oche-hidden')||'[]');
+async function report(name){if(!await ask(`Report the name "${name}"? It's hidden from you straight away and checked by whoever runs the game.`,'Report'))return;
+  try{await call('report',{name});hidden.push(name);store.set('daily-oche-hidden',JSON.stringify(hidden));toast('Reported');boards()}catch(e){toast(e.message,4000)}}
 async function loadLeagues(){if(S)try{leagues=(await call('leagues')).leagues}catch{}tabs()}
 async function act(path,body){
   try{const d=await call(path,body);leagues=d.leagues;scope=d.code||(leagues.some(l=>l.code===scope)?scope:'');$('note').textContent='';tabs();await boards();return true}
-  catch(e){toast(e.message,4000)}}
+  catch(e){if(e.status===402)openPro(e.message);else toast(e.message,4000);return e.status}}
 $('only').onclick=()=>{only=!only;store.set('daily-oche-only',only?'1':'0');$('only').setAttribute('aria-checked',only);boards()};
 $('view').onclick=e=>{const w=e.target.dataset.w;if(w){week=w==='week';boards()}};
-$('newForm').onsubmit=async e=>{e.preventDefault();if(await act('league/new',{name:$('lname').value}))$('lname').value=''};
-$('joinForm').onsubmit=async e=>{e.preventDefault();if(await act('league/join',{code:$('lcode').value.trim()}))$('lcode').value=''};
+$('newForm').onsubmit=async e=>{e.preventDefault();if(await act('league/new',{name:$('lname').value})===true)$('lname').value=''};
+$('joinForm').onsubmit=async e=>{e.preventDefault();if(await act('league/join',{code:$('lcode').value.trim()})===true)$('lcode').value=''};
 $('leave').onclick=async()=>{const n=leagues.find(l=>l.code===scope)?.name;if(await ask(`Leave ${n}?`,'Leave'))act('league/remove',{code:scope})};
-$('invite').onclick=()=>share(`Join my darts league, ${leagues.find(l=>l.code===scope)?.name}, on The Daily Oche`,location.origin+'/?join='+scope);
+$('invite').onclick=()=>share(`Join my darts league, ${leagues.find(l=>l.code===scope)?.name}, on The Daily Oche`,SITE+'/?join='+scope);
 let invite=new URLSearchParams(location.search).get('join');
-async function joinInvite(){if(!invite||!S)return;const c=invite;invite=null;history.replaceState(null,'','/');if(await act('league/join',{code:c}))toast(`You're in ${leagues.find(l=>l.code===c.toUpperCase())?.name}`)}
+async function joinInvite(){if(!invite||!S)return;const c=invite;invite=null;history.replaceState(null,'','/');const r=await act('league/join',{code:c});if(r===402)invite=c;if(r===true)toast(`You're in ${leagues.find(l=>l.code===c.toUpperCase())?.name}`)}
+
+/* ---- home ---- */
+const still=matchMedia('(prefers-reduced-motion:reduce)');let leg=0,shownLeg='',homeBoard=null,plays={};
+function darts(route){ // the suggested darts, seen from the oche
+  const seen={};return route.map((b,i)=>{let [x,y]=(b==='Bull'||b==='25'?[0,b==='25'?-11:0]:pt({T:100,D:161,S:130}[b[0]],ORDER.indexOf(+b.slice(1))*18).split(' ')).map(Number);const k=seen[b]=(seen[b]??-1)+1;x+=k*13;y-=k*9;
+    return `<g class="dart" style="animation-delay:${.35+.5*i}s"><g transform="translate(${x} ${y}) rotate(${(i*37+x)%50-25})"><path d="M-15-15L15 15M15-15L-15 15" stroke="#170c0b" stroke-width="11" stroke-linecap="round"/><path d="M-15-15L15 15M15-15L-15 15" stroke="#f7ead0" stroke-width="5.500" stroke-linecap="round"/><circle r="5" fill="#170c0b"/><circle r="2.500" fill="#ffe14a"/></g></g>`}).join('')}
+const plainBoard=board([]);
+function litBoard(route){return board(route).replace(/<g class="pin"[\s\S]*?<\/g>/g,'').replace('</svg>',darts(route)+'</svg>')}
+function showLeg(){const l=S.legs[S.done?leg%N:S.cleared],n=S.done?l.start:S.left,key=S.date+n+'/'+(S.done?leg%N:'');if(shownLeg===key)return;shownLeg=key;
+  const way=finish(n);$('hBoard').innerHTML=litBoard(way||[]);
+  $('hCap').textContent=S.done?`Leg ${leg%N+1}: ${n} in ${l.darts} ${l.darts===1?'dart':'darts'}`:way?`Try ${way.map(plain).join(', ')}`:'Score first to leave a finish'}
+$('hBoard').onclick=()=>{if(S.done){leg++;showLeg()}else go('play')};
+setInterval(()=>{if(S?.done&&view==='home'&&!document.hidden&&!still.matches&&!document.querySelector('dialog[open]')&&scrollY<innerHeight){leg++;showLeg()}},4200);
+function tick(){if(!S||view!=='home'||editing)return;const s=Math.ceil(left('next')/1000),z=n=>String(n).padStart(2,'0');$('hNext').textContent=`Next ten in ${z(s/3600|0)}:${z((s/60|0)%60)}:${z(s%60)}`}
+setInterval(tick,1000);
+function drawHome(){
+  const begun=S.visits>0;$('hDay').textContent=`Day ${S.day}, ${dayName(S.date,{day:'numeric',month:'long'})}`;
+  $('hTop').textContent=S.done?'Done in':begun?`Leg ${S.cleared+1} of ${N}`:'First up';$('hNum').textContent=S.done?S.thrown:S.left;$('hNum').className=(S.done?S.thrown:S.left)>99?'wide':'';
+  const me=homeBoard?.rows.find(x=>x.me);$('hSub').textContent=S.done?`darts${me&&homeBoard.players>1?`, ${nth(me.rank)} of ${homeBoard.players}`:''}`:begun?`${S.thrown} darts so far`:'then nine more';
+  $('hMain').textContent=S.done?'Play a past challenge':begun?'Carry on':"Play today's ten";$('hMore').hidden=!S.done;showLeg();tick();
+  const by=Object.fromEntries(S.recent.map(x=>[x.date,x.darts])),n=S.stats.streak;
+  $('streak').textContent=n>1?`${n} days in a row`:n===1?S.done?'Streak started':'Play today to keep your streak':'';
+  $('week').replaceChildren(...[6,5,4,3,2,1,0].map(k=>{const d=shift(S.date,-k),li=el('li','',(by[d]?'in':'')+(k?'':' now'));li.append(el('b',by[d]??''),el('span',k?dayName(d,{weekday:'short'}):'Today'));return li}));
+  if(homeBoard){const r=homeBoard.rows,top=r.slice(0,3),mine=r.find(x=>x.me);if(mine&&!top.includes(mine))top.push(mine);
+    $('hRows').replaceChildren(...top.map(x=>{const li=el('li','',(x.me?'me':'')+(x.bot?' bot':'')),w=el('span',x.me?'You':hidden.includes(x.name)?'Hidden player':x.name);if(x.bot)w.append(' ',el('small','Computer','tag'));li.append(el('b',x.bot?'–':x.rank),w,el('b',x.darts),el('small',x.cleared>=N?'darts':`darts, ${x.cleared} of ${N}`));return li}))}
+  $('hFree').textContent=freeText(S);
+  const open=Array.from({length:14},(_,i)=>shift(S.date,-i-1)).filter(d=>!plays[d]?.done).slice(0,3);
+  $('hPast').replaceChildren(...open.map(d=>{const b=el('button'),p=plays[d];b.append(el('b',d===shift(S.date,-1)?'Yesterday':dayName(d,{weekday:'short',day:'numeric'})),el('span',p?.cleared||p?.late?`${p.cleared} of ${N} done`:'Play'));b.onclick=()=>openPast(d);return b}));
+  $('hLeagues').replaceChildren(...(S.pro?[...leagues.map(l=>{const b=el('button',l.name);b.onclick=()=>{scope=l.code;tabs();go('table')};return b}),(()=>{const b=el('button',leagues.length?'Add another':'Start or join a league',leagues.length?'quiet':'go');b.onclick=()=>{scope='+';tabs();go('table')};return b})()]
+    :[el('p','Your mates, your own table, five points for winning the day. Comes with Pro.'),(()=>{const b=el('button','See Pro');b.onclick=()=>openPro();return b})()]))}
+const freeText=x=>x.pro?'Play as many as you like.':x.free?`${x.free} of 3 free plays left today.`:"You've had today's three free plays. Three more tomorrow, or go Pro.";
+async function fillHome(){
+  const m=S.date.slice(0,7),months=[m,...(+S.date.slice(8)<15?[shift(m+'-01',-1).slice(0,7)]:[])];
+  const [b,...ds]=await Promise.all([call('board?date='+S.date).catch(()=>null),...months.map(x=>call('days?month='+x).catch(()=>null))]);
+  if(b)homeBoard=b;for(const d of ds)for(const x of d?.days||[])plays[x.date]=x;if(S&&!S.past&&view==='home'&&!editing)drawHome();reminders()}
+$('hMain').onclick=()=>S.done?playPast():go('play');$('hResult').onclick=()=>go('play');$('hTable').onclick=()=>{scope='';tabs();go('table')};$('hAll').onclick=()=>go('days');$('back').onclick=()=>go(S.past?'days':'home');$('overMore').onclick=()=>S.past?playPast():go('days');
+
+/* ---- past challenges ---- */
+let month='',cal=null;
+async function openPast(d){if(busy)return;busy=true;
+  try{const x=await call('state?past=1&date='+d);msg=entry='';linkedAt=0;take(x);view='play';draw();scrollTo(0,0)}
+  catch(e){if(e.status===402)openPro(e.message);else toast(e.message,4000)}busy=false}
+function playPast(){const t=S.today,l=[];for(let i=1;i<400;i++){const d=shift(t,-i);if(cal&&d<cal.first||d<'2026-01-01')break;if(!plays[d]?.done)l.push(d)}
+  if(!l.length)return toast("You've played every one. Come back tomorrow.");openPast(l[0])}
+async function calendar(m=month||S.today.slice(0,7)){month=m;$('mName').textContent=dayName(m+'-01',{month:'long',year:'numeric'});let d;
+  try{d=await call('days?month='+m)}catch(e){$('dFree').textContent=e.message;return}
+  if(m!==month)return;cal=d;for(const x of d.days)plays[x.date]=x;$('dFree').textContent=freeText(d);$('mPrev').disabled=m<=d.first.slice(0,7);$('mNext').disabled=m>=d.today.slice(0,7);
+  const one=new Date(m+'-01T12:00Z'),gap=(one.getUTCDay()+6)%7,size=new Date(Date.UTC(one.getUTCFullYear(),one.getUTCMonth()+1,0)).getUTCDate();
+  $('cal').replaceChildren(...['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>el('li',x,'wd')),...Array.from({length:gap},()=>el('li')),...Array.from({length:size},(_,i)=>{
+    const k=m+'-'+String(i+1).padStart(2,'0'),p=plays[k],li=el('li'),b=el('button','',p?.done?'in':p?.cleared||p?.late?'part':'');b.append(el('span',i+1));if(p?.done)b.append(el('b',p.darts));
+    b.disabled=k>d.today||k<d.first;if(k===d.today)b.classList.add('now');b.setAttribute('aria-label',`${dayName(k)}${p?.done?`, done in ${p.darts} darts`:p?.cleared?`, ${p.cleared} of ${N} done`:k===d.today?', today':''}`);b.onclick=()=>k===d.today?go('play'):openPast(k);li.append(b);return li}));
+  $('dNote').textContent=`Filled days show the darts you took. Past challenges don't change your leaderboard places, streak or stats.${m<=d.launch.slice(0,7)?` The game began on ${dayName(d.launch,{day:'numeric',month:'long',year:'numeric'})}. Days before that are extra challenges.`:''}`}
+$('mPrev').onclick=()=>calendar(shift(month+'-01',-1).slice(0,7));$('mNext').onclick=()=>calendar(shift(month+'-28',5).slice(0,7));
+$('lucky').onclick=()=>{const l=[];for(let d=month+'-01';d.startsWith(month)&&d<S.today;d=shift(d,1))if(!plays[d]?.done)l.push(d);if(!l.length)return toast("You've played all of this month. Try another.");openPast(l[Math.floor(Math.random()*l.length)])};
+
+/* ---- Pro: bought once in the iPhone app, then it follows the account everywhere ---- */
+function openPro(why=''){$('proWhy').textContent=why;$('proMsg').textContent='';$('proBuy').hidden=$('proRestore').hidden=!bridge;$('proBuy').disabled=true;
+  $('proCost').textContent=bridge?'':'£2.99, paid once. Pro is on its way with the iPhone app, and will work here too when you log in.';if(!$('pro').open)$('pro').showModal();
+  if(bridge)native('price').then(r=>{if(!r?.price)throw 0;$('proCost').textContent=`${r.price}, paid once. No subscription.`;$('proBuy').textContent=`Get Pro for ${r.price}`;$('proBuy').disabled=false}).catch(()=>$('proCost').textContent="The App Store isn't answering. Check your connection and try again.")}
+$('proOpen').onclick=()=>openPro();$('proClose').onclick=()=>$('pro').close();
+async function unlock(jws){store.set('daily-oche-owed','1');await call('pro',{jws});store.set('daily-oche-owed','0');await refresh();if($('pro').open)$('pro').close();buzz([40,60,90]);toast("You're Pro. Every past challenge and private leagues are open.",4500);draw();await joinInvite()}
+async function shop(what,busyText){const b=[$('proBuy'),$('proRestore')];b.forEach(x=>x.disabled=true);$('proMsg').textContent=busyText;
+  try{const r=await native(what);if(r?.jws)await unlock(r.jws);else $('proMsg').textContent=r?.pending?'Waiting for approval. Pro will open as soon as the purchase goes through.':what==='restore'?"There's no Pro purchase on this Apple Account.":''}
+  catch(e){$('proMsg').textContent=e?.status!==undefined?`${e.message} If you've paid, tap Restore purchase. You won't be charged again.`:"The purchase didn't go through. You haven't been charged."}
+  b.forEach(x=>x.disabled=false)}
+$('proBuy').onclick=()=>shop('buy','Opening the App Store…');$('proRestore').onclick=()=>shop('restore','Checking with the App Store…');
+window.ocheBought=jws=>{if(S&&!S.pro)unlock(jws).catch(()=>{})}; // approved later, for example by a parent
+async function owed(){if(bridge&&S&&!S.pro&&store.get('daily-oche-owed')==='1')try{const r=await native('owned');if(r?.jws)await unlock(r.jws);else store.set('daily-oche-owed','0')}catch{}}
+
+/* ---- daily reminder, in the app only ---- */
+let remindKey='';
+function reminders(force){if(!bridge||!S||S.past)return;const on=store.get('daily-oche-remind')==='1',t=store.get('daily-oche-remind-at')||'19:00';$('remind').hidden=false;$('remindOn').setAttribute('aria-checked',on);$('remindWhen').hidden=!on;$('remindAt').value=t;
+  const k=[on,t,S.date,S.done].join();if(k===remindKey&&!force||!on&&!force)return Promise.resolve();remindKey=k;const [h,m]=t.split(':').map(Number);return native('remind',{on,hour:h,minute:m,skipToday:S.done})}
+$('remindOn').onclick=async()=>{const on=store.get('daily-oche-remind')!=='1';store.set('daily-oche-remind',on?'1':'0');const r=await Promise.resolve(reminders(true)).catch(()=>null);if(on&&r&&!r.ok){store.set('daily-oche-remind','0');reminders(true);toast('Allow notifications for The Daily Oche in Settings first.',5000)}};
+$('remindAt').onchange=()=>{if($('remindAt').value){store.set('daily-oche-remind-at',$('remindAt').value);reminders(true)}};
 
 /* ---- name, devices, sharing ---- */
 /* The password is stretched here and never sent, so the server only ever sees a long key made from it. */
@@ -342,7 +431,7 @@ $('nameForm').onsubmit=async e=>{e.preventDefault();if($('play').disabled)return
       d=await call({join:'join',login:'login',reset:'reset',secure:'password'}[m],{name,key,salt,...(m==='join'?{agree:$('agree').checked}:{}),...(m==='reset'?{recovery:$('recover').value}:{}),...(S?{date:S.date}:{})});
       try{localStorage.removeItem(KEY)}catch{}delete mem[KEY]}
     const code=d.recovery;delete d.recovery;take(d);editing=false;$('pass').value=$('recover').value='';if($('pass').type==='text')$('peek').click();if(m==='rename')toast('Name saved');
-    if(code)await keepCode(code);msg='';entry='';draw();scrollTo(0,0);setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards()}
+    if(code)await keepCode(code);msg='';entry='';if(m==='join'||m==='login'||m==='reset')view='home';draw();scrollTo(0,0);if(view==='home')fillHome();setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards()}
   catch(x){say(x.message);if(m==='join'&&/taken/.test(x.message)&&/log in/.test(x.message)){form('login');say('That name already has an account. If it is yours, enter your password.')}}
   $('play').disabled=false;$('play').textContent=MODES[mode].go};
 $('erase').onclick=()=>{$('gonePass').hidden=!S.secure;$('gonePw').required=S.secure;$('gonePw').value='';$('goneMsg').textContent='';$('gone').showModal()};$('goneNo').onclick=()=>$('gone').close();
@@ -351,20 +440,20 @@ $('goneForm').onsubmit=async e=>{e.preventDefault();$('goneYes').disabled=true;$
   catch(x){$('goneMsg').textContent=x.message}$('goneYes').disabled=false};
 $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
   try{await call('logout',{});try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
-$('share').onclick=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Daily Oche, day ${S.day}: ${spent()} darts\n${S.legs.map(sq).join('')}`,location.origin)};
+const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Daily Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
 
 /* ---- start up, keep fresh ---- */
 async function wake(){
   if(document.hidden||busy||editing||!S||document.querySelector('dialog[open]')||!$('cheer').hidden)return;
   if(!camKey&&view==='play'&&linkedAt)return;
   if(left('next')===0||Date.now()-at>6e4){const d=S.date;await refresh();if(S.date!==d){msg='';entry=''}draw()}
-  if(view==='table')boards()}
+  if(view==='table')boards();if(view==='home')fillHome()}
 setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
 {
-  const cam=new URLSearchParams(location.search).get('cam');
-  if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;take(await call('state'));booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
+  const q=location.search,cam=new URLSearchParams(q).get('cam');
+  if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;const day=new URLSearchParams(q).get('day');take(await call('state'+(day?'?past=1&date='+encodeURIComponent(day):'')));view='play';booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
   if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message}
   if(!S){form(store.get('daily-oche-been')?'login':'join')}
   if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten checkouts each day. Fewest darts wins."}
-  booted=true;draw();if(!camKey){await loadLeagues();await joinInvite()}
+  booted=true;draw();if(!camKey){if(S)fillHome();await loadLeagues();if(S&&view==='home')drawHome();await joinInvite();owed();reminders()}
 }

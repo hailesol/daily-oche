@@ -1,0 +1,66 @@
+name: iPhone app
+on:
+  push:
+    branches: [main, iphone]
+    paths: [ios/**, public/**, .github/workflows/iphone.yml]
+  workflow_dispatch:
+    inputs:
+      upload: { description: Send this build to TestFlight, type: boolean, default: true }
+permissions: { contents: read }
+concurrency: { group: "${{ github.workflow }}-${{ github.ref }}", cancel-in-progress: true }
+
+jobs:
+  check: # builds the app, runs it in a simulator and keeps pictures of it
+    if: github.event_name == 'push'
+    runs-on: macos-26
+    timeout-minutes: 40
+    permissions: { contents: write } # only to save the results on the iphone-check branch
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run
+        run: |
+          mkdir out; xcodebuild -version | tee out/log.txt
+          set -o pipefail
+          xcodebuild -project ios/DailyOche.xcodeproj -scheme DailyOche -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > out/build.txt 2>&1 || { grep -E "error|warning:" out/build.txt | sort -u >> out/log.txt; exit 1; }
+          grep -E "warning:" out/build.txt | sort -u >> out/log.txt || true
+          ID=$(xcrun simctl list devices available -j | python3 -c "
+          import json,sys
+          d=json.load(sys.stdin)['devices'];l=[(r,x) for r in d if 'iOS' in r for x in d[r] if x['name'].startswith('iPhone')]
+          l.sort(key=lambda t:(t[0],'Pro Max' in t[1]['name']));print(l[-1][1]['udid'])")
+          xcrun simctl list devices | grep "$ID" >> out/log.txt
+          xcrun simctl boot "$ID"; xcrun simctl bootstatus "$ID" -b > /dev/null
+          xcrun simctl install "$ID" build/Build/Products/Debug-iphonesimulator/DailyOche.app
+          SIMCTL_CHILD_OCHE_TEST=1 xcrun simctl launch "$ID" com.hailesol.dailyoche
+          F="$(xcrun simctl get_app_container "$ID" com.hailesol.dailyoche data)/Documents/selftest.json"
+          for i in $(seq 60); do [ -f "$F" ] && break; sleep 3; done
+          xcrun simctl io "$ID" screenshot out/start.png
+          cat "$F" | tee -a out/log.txt
+      - name: Keep the results
+        if: always()
+        run: |
+          cd out; rm -f build.txt; echo "$GITHUB_SHA" > commit.txt
+          git init -q; git add .; git -c user.name=build -c user.email=build@users.noreply.github.com commit -qm "Results for $GITHUB_SHA"
+          git push -qf "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}" HEAD:iphone-check
+
+  testflight: # only when started by hand, and only once the App Store Connect key has been added to the repo's secrets
+    if: github.event_name == 'workflow_dispatch' && inputs.upload
+    runs-on: macos-26
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build, sign and send to TestFlight
+        env:
+          KEY: ${{ secrets.ASC_KEY }}
+          KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ISSUER: ${{ secrets.ASC_ISSUER_ID }}
+          TEAM: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          for v in KEY KEY_ID ISSUER TEAM; do [ -n "${!v}" ] || { echo "::error::Add the repo secrets first (see ios/README.md). Missing: $v"; exit 1; }; done
+          K="$RUNNER_TEMP/AuthKey.p8"; printf '%s\n' "$KEY" > "$K"; trap 'rm -f "$K"' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$K" -authenticationKeyID "$KEY_ID" -authenticationKeyIssuerID "$ISSUER")
+          xcodebuild -project ios/DailyOche.xcodeproj -scheme DailyOche -configuration Release -destination 'generic/platform=iOS' -archivePath build/app.xcarchive CODE_SIGNING_ALLOWED=NO DEVELOPMENT_TEAM="$TEAM" CURRENT_PROJECT_VERSION="$GITHUB_RUN_NUMBER" archive | tail -5
+          cat > options.plist <<X
+          <?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict><key>method</key><string>app-store-connect</string><key>destination</key><string>upload</string><key>teamID</key><string>$TEAM</string><key>signingStyle</key><string>automatic</string><key>manageAppVersionAndBuildNumber</key><false/></dict></plist>
+          X
+          xcodebuild -exportArchive -archivePath build/app.xcarchive -exportOptionsPlist options.plist "${AUTH[@]}"

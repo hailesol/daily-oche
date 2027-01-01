@@ -27,8 +27,22 @@
   </div>
 </section>
 
-<section id="game" hidden aria-label="Today's game">
-  <header><span id="day"></span><button id="autoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.500h4l1.500-2.500h7L17 7.500h4v12H3z"/><circle cx="12" cy="13" r="3.600"/></svg><span id="autoLabel">Auto-score</span></button><span id="thrown"></span></header>
+<section id="home" hidden aria-label="Home">
+  <header><h1>The Daily Oche</h1><p id="hDay"></p></header>
+  <div id="hStage"><div id="hText"><p id="hTop"></p><p id="hNum"></p><p id="hSub"></p></div><button type="button" id="hBoard" aria-label="Show the next leg"></button></div>
+  <p id="hCap" aria-live="off"></p>
+  <div id="hGo"><button class="go" id="hMain"></button><div class="pair" id="hMore" hidden><button id="hResult">See my result</button><button id="hShare">Share it</button></div></div>
+  <p id="hNext"></p>
+  <div class="sheet">
+    <section><h2>Your week</h2><p class="aside" id="streak"></p><ol id="week"></ol></section>
+    <section><h2>Today's board</h2><button class="quiet aside" id="hTable">See all</button><ol id="hRows"></ol></section>
+    <section><h2>Past challenges</h2><button class="quiet aside" id="hAll">Calendar</button><p id="hFree"></p><div id="hPast"></div></section>
+    <section><h2>Private leagues</h2><div id="hLeagues"></div></section>
+  </div>
+</section>
+
+<section id="game" hidden aria-label="The game">
+  <header><button id="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg><span id="day"></span></button><button id="autoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.500h4l1.500-2.500h7L17 7.500h4v12H3z"/><circle cx="12" cy="13" r="3.600"/></svg><span id="autoLabel">Auto-score</span></button><span id="thrown"></span></header>
   <ol id="strip" aria-label="Darts used in each leg"></ol>
   <div id="stage">
     <div id="aim"><p id="roundNo"></p><p id="target"></p><ul id="route" aria-label="Suggested finish"></ul></div>
@@ -45,7 +59,7 @@
   <div class="rays" aria-hidden="true"></div>
   <p id="overHead"></p><p id="total"></p><p id="overSub"></p>
   <p id="place"></p>
-  <button class="go" id="share">Share my result</button>
+  <button class="go" id="share">Share my result</button><button id="overMore">Play a past challenge</button>
   <p id="next"></p>
   <div id="card"></div><p id="key">Outlined legs have no photo of the checkout.</p>
 </section>
@@ -63,10 +77,19 @@
   </div>
 </section>
 
+<section id="days" class="page" hidden>
+  <h2>Past challenges</h2><p id="dFree"></p>
+  <div id="month"><button id="mPrev" aria-label="Month before"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><p id="mName" role="status"></p><button id="mNext" aria-label="Month after"><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
+  <ol id="cal"></ol><button class="go" id="lucky">Pick one for me</button>
+  <p class="small" id="dNote">Filled days show the darts you took. Past challenges don't change your leaderboard places, streak or stats.</p>
+</section>
+
 <section id="you" class="page" hidden>
   <h2 id="youName">You</h2>
   <div id="stats"></div>
   <div id="secureMe" hidden><p><b>Set a password to keep your player.</b> Without one, you can only play on this browser.</p><button class="go" id="setPass">Set a password</button></div>
+  <div id="proRow"><p id="proSay"></p><button class="go" id="proOpen">See Pro</button></div>
+  <div id="remind" hidden><button id="remindOn" role="switch" aria-checked="false"><span>Remind me to play each day</span><i aria-hidden="true"></i></button><label id="remindWhen" hidden>At <input type="time" id="remindAt" value="19:00"></label></div>
   <p class="pair" id="account"><button id="rename">Change my name</button><button id="logout">Log out</button></p>
   <h2>How to play</h2>
   <ol id="how">
@@ -75,6 +98,7 @@
     <li><b>Finish on a double.</b> The bull counts as one. Go past zero, leave 1, or reach zero without a double and you're bust: you go back to where you were, and the visit counts as three darts.</li>
     <li><b>Checked out?</b> Say how many darts you used and take a photo before you pull them. The game finds your darts and checks the finish. If it gets one wrong, tap to fix it. The photo never leaves your phone.</li>
     <li><b>Fewest darts wins.</b> The leaderboard shows the darts you took for all ten legs.</li>
+    <li><b>Want more?</b> Play up to three past challenges a day, or any number with Pro. Pro also lets you set up and join private leagues.</li>
     <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart and keeps score.</li>
     <li><b>No photo?</b> The checkout still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
@@ -85,7 +109,8 @@
 </main>
 
 <nav id="nav" hidden aria-label="Main">
-  <button data-v="play"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>Play</button>
+  <button data-v="home"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9.5"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2"/></svg>Home</button>
+  <button data-v="days"><svg viewBox="0 0 24 24"><path d="M3 5.500h18V21H3zM3 10.500h18M8 2.500v5M16 2.500v5"/></svg>Past days</button>
   <button data-v="table"><svg viewBox="0 0 24 24"><path d="M3 21v-8h5.5v8M8.500 21V4h7v17M15.500 21v-6H21v6M2 21h20"/></svg>Leaderboard</button>
   <button data-v="you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.500"/><path d="M3.500 21c1-5 4.500-7 8.500-7s7.500 2 8.500 7"/></svg>You</button>
 </nav>
@@ -126,6 +151,14 @@
 
 <dialog id="gone" aria-labelledby="goneHead"><h2 id="goneHead">Delete your account?</h2><p>This removes your nickname, scores and league places. It can't be undone.</p>
   <form id="goneForm"><div id="gonePass"><label for="gonePw">Enter your password to confirm</label><input id="gonePw" type="password" autocomplete="current-password"></div><p id="goneMsg" role="alert"></p><div class="pair"><button type="button" id="goneNo">Keep it</button><button class="go" id="goneYes">Delete it</button></div></form></dialog>
+
+<dialog id="pro" aria-labelledby="proHead"><div class="rays" aria-hidden="true"></div>
+  <button class="quiet" id="proClose">Not now</button>
+  <h2 id="proHead">Pro</h2><p id="proWhy"></p>
+  <ul><li><b>Every past challenge</b>Play as many as you like, whenever you like. Without Pro it's three a day.</li><li><b>Private leagues</b>Set them up, invite your mates and play for the week's points.</li></ul>
+  <p id="proCost"></p><p id="proMsg" role="status"></p>
+  <button class="go" id="proBuy">Get Pro</button><button class="quiet" id="proRestore">Restore purchase</button>
+</dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>
 <script type="module" src="app.js"></script>

@@ -1,5 +1,7 @@
 // The Daily Oche: every rule that matters is enforced here, never in the page.
+import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from 'obscenity';
 import { fewest, fitsOut, HALF } from '../public/rules.js';
+import { fromApple } from './apple.js';
 
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
@@ -11,6 +13,9 @@ const MAX_LEAGUES = 10, MAX_MEMBERS = 100;
 const IMPOSSIBLE = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
 const BANDS = [[20, 40], [32, 60], [41, 80], [61, 90], [81, 100], [81, 110], [101, 120], [111, 130], [121, 150], [141, 170]]; // each leg starts on a random number from its band
 const N = BANDS.length;
+const FIRST = '2026-01-01';  // past challenges go back to here; the ones before launch fill the calendar
+const FREE = 3;              // past challenges a day without Pro
+const BUNDLE = 'com.hailesol.dailyoche', PRO = BUNDLE + '.pro';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)`,
@@ -21,6 +26,9 @@ const SCHEMA = [
   // plays and checks hold results from the first version of the game, which had different rules
   `CREATE TABLE IF NOT EXISTS games (player TEXT NOT NULL, date TEXT NOT NULL, v TEXT NOT NULL DEFAULT '[]', cleared INTEGER NOT NULL DEFAULT 0, darts INTEGER NOT NULL DEFAULT 0, done INTEGER NOT NULL DEFAULT 0, last INTEGER NOT NULL DEFAULT 0, prev INTEGER NOT NULL DEFAULT 0, fix INTEGER NOT NULL DEFAULT 0, photos INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date))`,
   `CREATE TABLE IF NOT EXISTS outs (player TEXT NOT NULL, date TEXT NOT NULL, leg INTEGER NOT NULL, marks TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, leg))`,
+  `CREATE TABLE IF NOT EXISTS passes (txn TEXT PRIMARY KEY, player TEXT NOT NULL, kind TEXT NOT NULL, refunded INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`, // who has Pro, one row per purchase
+  `CREATE INDEX IF NOT EXISTS passes_player ON passes (player)`,
+  `CREATE TABLE IF NOT EXISTS reports (player TEXT NOT NULL, about TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player, about))`,
   `CREATE INDEX IF NOT EXISTS games_board ON games (date, cleared DESC, darts)`,
   `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS members (league TEXT NOT NULL, player TEXT NOT NULL, PRIMARY KEY (league, player))`,
@@ -53,6 +61,8 @@ function setup(env) {
     await env.DB.batch(SCHEMA.map(s => env.DB.prepare(s)));
     const have = new Set((await env.DB.prepare("SELECT name FROM pragma_table_info('players')").all()).results.map(r => r.name)); // passwords came later
     for (const c of ['pass', 'salt', 'recover']) if (!have.has(c)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${c} TEXT`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
+    // began: for a past challenge, the day it was played. Empty for a game played on its own day, and only those count on leaderboards and in stats.
+    if (!(await env.DB.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'began'").first())) await env.DB.prepare('ALTER TABLE games ADD COLUMN began TEXT').run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
     await env.DB.batch([['seed', random(32)], ['launch', dateAt(Date.now())]].map(([k, v]) => env.DB.prepare('INSERT OR IGNORE INTO meta VALUES (?, ?)').bind(k, v)));
     return Object.fromEntries((await env.DB.prepare('SELECT k, v FROM meta').all()).results.map(r => [r.k, r.v]));
   })().catch(e => { boot = undefined; throw e; });
@@ -87,7 +97,7 @@ async function bots(seed, date) {
 const COOKIE = '__Host-oche', STAY = 365 * 864e5;
 const cookieOf = req => new RegExp('(?:^|; )' + COOKIE + '=([0-9a-f]{48})').exec(req.headers.get('cookie') || '')?.[1];
 const cookie = (t, ms) => `${COOKIE}=${t}; Path=/; Max-Age=${ms / 1000}; HttpOnly; Secure; SameSite=Lax`; // the page's own scripts can't read it, and browsers keep it
-const FIELDS = 'p.id, p.name, p.banned, p.pass IS NOT NULL AS secure';
+const FIELDS = 'p.id, p.name, p.banned, p.pass IS NOT NULL AS secure, EXISTS (SELECT 1 FROM passes x WHERE x.player = p.id AND x.refunded = 0) AS pro';
 async function who(req, env, need = true) {
   const t = (req.headers.get('authorization') || '').replace(/^Bearer /, ''), c = cookieOf(req);
   let p = null;
@@ -103,6 +113,7 @@ async function who(req, env, need = true) {
   if (!p && need) throw new Fail(401, 'Log in to play.');
   return p;
 }
+async function member(req, env) { const p = await who(req, env); if (!p.pro) throw needPro('Private leagues come with Pro.'); return p; }
 async function signIn(env, id, now) {
   const t = random(24);
   await env.DB.batch([env.DB.prepare('INSERT INTO sessions VALUES (?, ?, ?)').bind(await sha(t), id, now + STAY), env.DB.prepare('DELETE FROM sessions WHERE expires < ?').bind(now)]);
@@ -121,9 +132,11 @@ async function guard(env, meta, req, name, now) { // slows down anyone guessing 
   for (const [k, max] of keys) if ((await env.DB.prepare('SELECT n FROM tries WHERE who = ?').bind(k).first())?.n >= max) throw new Fail(429, 'Too many tries. Wait 15 minutes and try again.');
   return () => env.DB.batch([...keys.map(([k]) => env.DB.prepare('INSERT INTO tries VALUES (?, ?, 1) ON CONFLICT (who) DO UPDATE SET n = n + 1').bind(k, slot)), env.DB.prepare('DELETE FROM tries WHERE slot < ?').bind(slot - 1)]);
 }
+const rude = new RegExpMatcher({ ...englishDataset.build(), ...englishRecommendedTransformers });
 function nameOf(body) {
   const name = clean(body.name, 18);
   if (name.length < 2) throw new Fail(400, 'Use a name of 2 to 18 characters.');
+  if (rude.hasMatch(name)) throw new Fail(400, 'Pick a cleaner name. Everyone can see it.');
   return name;
 }
 const taken = e => { if (/UNIQUE/i.test(String(e))) throw new Fail(409, 'That name is taken. Try another.'); throw e; };
@@ -140,37 +153,58 @@ const tally = (visits, T) => {
   const done = !!legs.done, cleared = done ? N : legs.length - 1, sum = l => l.reduce((a, x) => a + x.darts, 0);
   return { legs: [...legs], cleared, done, darts: sum(legs.slice(0, cleared)), thrown: sum(legs) };
 };
-function openDate(asked, now) { // today, or yesterday for a short while after midnight
+function openDate(asked, now, past) { // today, yesterday for a short while after midnight, or any past challenge when asked for as one
   const t = dateAt(now);
+  if (past) {
+    if (typeof asked !== 'string' || !/^\d{4}-\d\d-\d\d$/.test(asked) || Number.isNaN(utc(asked)) || addDays(asked, 0) !== asked || asked < FIRST || asked >= t) throw new Fail(404, "There's no past challenge for that day.");
+    return { date: asked, late: false };
+  }
   if (!asked || asked === t) return { date: t, late: false };
   if (asked === addDays(t, -1) && sinceMidnight(now) < GRACE) return { date: asked, late: true };
   throw new Fail(410, 'That day has closed.');
 }
+const needPro = text => new Fail(402, text);
+const usedFree = async (env, id, now) => (await env.DB.prepare('SELECT COUNT(*) n FROM games WHERE player = ? AND began = ?').bind(id, dateAt(now)).first()).n;
 const getPlay = (env, id, date) => env.DB.prepare('SELECT * FROM games WHERE player = ? AND date = ?').bind(id, date).first();
 
-async function state(env, meta, p, now, asked) {
-  let { date, late } = openDate(asked, now), row = await getPlay(env, p.id, date);
+const dayNo = (meta, date) => Math.max(0, Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1); // 0 for days before launch
+async function state(env, meta, p, now, asked, past = false) {
+  let { date, late } = openDate(asked, now, past), row = await getPlay(env, p.id, date);
+  const free = p.pro ? null : Math.max(0, FREE - await usedFree(env, p.id, now));
+  if (past && free === 0 && !row?.done && !row?.began) throw needPro("That's your three free past challenges for today. Three more tomorrow, or go Pro for as many as you like.");
   if (late && (!row || row.done)) { date = dateAt(now); row = await getPlay(env, p.id, date); }
   const T = await daily(meta.seed, date), visits = row ? JSON.parse(row.v) : [], t = tally(visits, T);
-  const past = (await env.DB.prepare('SELECT date, darts FROM games WHERE player = ? AND done = 1 ORDER BY date DESC').bind(p.id).all()).results;
+  const days = (await env.DB.prepare('SELECT date, darts FROM games WHERE player = ? AND done = 1 AND began IS NULL ORDER BY date DESC').bind(p.id).all()).results;
   const photos = row?.photos ? (await env.DB.prepare('SELECT leg FROM outs WHERE player = ? AND date = ?').bind(p.id, date).all()).results.map(x => x.leg) : [];
-  const has = new Set(past.map(x => x.date)); let d = dateAt(now), streak = 0;
+  const has = new Set(days.map(x => x.date)); let d = dateAt(now), streak = 0;
   if (!has.has(d)) d = addDays(d, -1);
   while (has.has(d)) { streak++; d = addDays(d, -1); }
+  let would; // where a past challenge would have finished on its day
+  if (past && t.done && date >= meta.launch) {
+    const m = await env.DB.prepare('SELECT COUNT(*) n, SUM(y.cleared = ?3 AND y.darts < ?2) b FROM games y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND y.cleared > 0 AND y.began IS NULL AND p.banned = 0 AND y.player != ?4').bind(date, t.darts, N, p.id).first();
+    if (m.n) would = { rank: (m.b || 0) + 1, of: m.n + 1, live: !!row && !row.began };
+  }
   return {
-    name: p.name, secure: !!p.secure, date, day: Math.round((utc(date) - utc(meta.launch)) / 864e5) + 1,
+    name: p.name, secure: !!p.secure, pro: !!p.pro, free, past, would, today: dateAt(now), date, day: dayNo(meta, date),
     legs: t.legs, // later starting numbers are not sent until they are reached
     left: t.legs.at(-1).left, thrown: t.thrown, cleared: t.cleared, visits: visits.length, photos, done: t.done,
     undo: row?.fix && !row.done ? Math.max(0, row.last + FIX - now) : 0,
     next: 864e5 - sinceMidnight(now),
-    stats: { played: past.length, best: past.length ? Math.min(...past.map(x => x.darts)) : null, average: past.length ? Math.round(past.reduce((a, x) => a + x.darts, 0) / past.length) : null, streak },
+    stats: { played: days.length, best: days.length ? Math.min(...days.map(x => x.darts)) : null, average: days.length ? Math.round(days.reduce((a, x) => a + x.darts, 0) / days.length) : null, streak },
+    recent: days.slice(0, 7),
   };
 }
 
 async function visit(env, meta, p, body, now, undo) {
   if (typeof body.date !== 'string') throw new Fail(400, 'Bad request.');
-  const { date, late } = openDate(body.date, now), T = await daily(meta.seed, date);
+  const past = body.past === true, { date, late } = openDate(body.date, now, past), T = await daily(meta.seed, date), today = dateAt(now);
   let row = await getPlay(env, p.id, date);
+  if (past && !row?.began && !row?.done) { // starting one, or picking up a day left unfinished, uses one of the day's free goes
+    const r = await env.DB.prepare(`INSERT INTO games (player, date, began) SELECT ?1, ?2, ?3 WHERE ?4 OR (SELECT COUNT(*) FROM games WHERE player = ?1 AND began = ?3) < ?5
+      ON CONFLICT (player, date) DO UPDATE SET began = ?3 WHERE began IS NULL AND done = 0`).bind(p.id, date, today, p.pro ? 1 : 0, FREE).run();
+    row = await getPlay(env, p.id, date);
+    if (!r.meta.changes && !row?.began) throw needPro("That's your three free past challenges for today. Three more tomorrow, or go Pro for as many as you like.");
+  }
   if (!row) {
     if (late) throw new Fail(410, 'That day has closed.');
     await env.DB.prepare('INSERT OR IGNORE INTO games (player, date) VALUES (?, ?)').bind(p.id, date).run();
@@ -178,7 +212,7 @@ async function visit(env, meta, p, body, now, undo) {
   }
   const visits = JSON.parse(row.v), stale = () => new Fail(409, 'Your game moved on in another tab. This is where it stands.');
   if (body.visits !== visits.length) throw stale();
-  if (row.done) throw new Fail(409, "Today's ten are done.");
+  if (row.done) throw new Fail(409, 'That ten is done.');
   let last, prev, fix, check;
   if (undo) {
     if (!row.fix || now - row.last > FIX || !visits.length) throw new Fail(409, 'Too late to undo. That score stands.');
@@ -206,7 +240,7 @@ async function visit(env, meta, p, body, now, undo) {
       : env.DB.prepare('INSERT OR REPLACE INTO outs VALUES (?, ?, ?, ?, ?)').bind(p.id, date, row.cleared, check.marks, check.auto),
     env.DB.prepare('UPDATE games SET photos = (SELECT COUNT(*) FROM outs WHERE player = ?1 AND date = ?2) WHERE player = ?1 AND date = ?2').bind(p.id, date),
   ]);
-  return state(env, meta, p, now, date);
+  return state(env, meta, p, now, date, past);
 }
 
 /* ---------- confirming a checkout: the darts found in the player's photo must make the score, with a double among them. The photo itself stays on their phone. ---------- */
@@ -221,13 +255,13 @@ const ranked = (rows, key) => { let rank = 0; return rows.map((x, i) => { if (!i
 const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: every checkout was checked from a photo
 async function world(env, meta, p, date, confirmed) {
   const only = confirmed ? TRUE_ONLY : '';
-  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
-  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND p.banned = 0' + only).bind(date).first();
+  const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND y.began IS NULL AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
+  const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND y.began IS NULL AND p.banned = 0' + only).bind(date).first();
   const out = ranked(rows, x => x.cleared + '/' + x.darts).map(({ id, ...x }) => ({ ...x, me: id === p?.id }));
   if (p && !p.banned && !out.some(x => x.me)) {
     const m = await getPlay(env, p.id, date);
-    if (m?.cleared && (!confirmed || m.photos >= m.cleared)) {
-      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM games y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))' + only).bind(date, m.cleared, m.darts).first();
+    if (m?.cleared && !m.began && (!confirmed || m.photos >= m.cleared)) {
+      const { b } = await env.DB.prepare('SELECT COUNT(*) b FROM games y JOIN players p ON p.id = y.player WHERE y.date = ?1 AND y.began IS NULL AND p.banned = 0 AND (y.cleared > ?2 OR (y.cleared = ?2 AND y.darts < ?3))' + only).bind(date, m.cleared, m.darts).first();
       out.push({ rank: b + 1, name: p.name, cleared: m.cleared, darts: m.darts, photos: m.photos, me: true });
     }
   }
@@ -243,7 +277,7 @@ async function league(env, p, code, now, confirmed) {
   const today = dateAt(now), monday = addDays(today, -((new Date(utc(today)).getUTCDay() + 6) % 7));
   const [mem, plays] = (await env.DB.batch([
     env.DB.prepare('SELECT p.id, p.name FROM members m JOIN players p ON p.id = m.player WHERE m.league = ? ORDER BY p.fold').bind(code),
-    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM games y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ?' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
+    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM games y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ? AND y.began IS NULL' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
   ])).map(r => r.results);
   const by = Object.fromEntries(mem.map(m => [m.id, { id: m.id, name: m.name, me: m.id === p.id, points: 0, days: 0, cleared: 0, darts: 0, photos: 0 }]));
   const days = {};
@@ -277,7 +311,7 @@ async function api(req, env, url) {
   let body = {};
   if (req.method === 'POST') {
     const text = await req.text();
-    if (text.length > 2000) throw new Fail(413, 'Too much data.');
+    if (text.length > ({ 'POST pro': 2e4, 'POST apple': 6e4 }[route] || 2000)) throw new Fail(413, 'Too much data.');
     try { body = JSON.parse(text || '{}'); } catch { throw new Fail(400, 'Bad request.'); }
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Fail(400, 'Bad request.');
   }
@@ -336,12 +370,42 @@ async function api(req, env, url) {
       const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
       if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
       const q = s => env.DB.prepare(s).bind(p.id);
-      await env.DB.batch([...['outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
+      await env.DB.batch([...['passes', 'reports', 'outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
         q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
       return { cookie: cookie('', 0) };
     }
     case 'POST logout': { const c = cookieOf(req); if (c) await env.DB.prepare('DELETE FROM sessions WHERE token = ?').bind(await sha(c)).run(); return { cookie: cookie('', 0) }; }
-    case 'GET state': return state(env, meta, await who(req, env), now, url.searchParams.get('date'));
+    case 'GET state': return state(env, meta, await who(req, env), now, url.searchParams.get('date'), url.searchParams.get('past') === '1');
+    case 'GET days': { // one month of the calendar
+      const p = await who(req, env), month = url.searchParams.get('month') || dateAt(now).slice(0, 7);
+      if (!/^\d{4}-\d\d$/.test(month)) throw new Fail(400, 'Bad request.');
+      const rows = (await env.DB.prepare("SELECT date, darts, cleared, done, began IS NOT NULL AS late FROM games WHERE player = ? AND date BETWEEN ? AND ?").bind(p.id, month + '-01', month + '-31').all()).results;
+      return { month, first: FIRST, launch: meta.launch, today: dateAt(now), pro: !!p.pro, free: p.pro ? null : Math.max(0, FREE - await usedFree(env, p.id, now)), days: rows };
+    }
+    case 'POST pro': { // the app sends Apple's signed receipt. One purchase serves one player at a time; restoring it elsewhere moves it.
+      const p = await who(req, env); let t;
+      try { t = await fromApple(body.jws, env.APPLE_ROOT); } catch (e) { console.warn('purchase refused:', e.message); throw new Fail(400, "That purchase couldn't be checked with Apple. Try Restore purchase."); }
+      if (t.bundleId !== BUNDLE || t.productId !== PRO || !t.originalTransactionId) throw new Fail(400, "That purchase isn't for The Daily Oche Pro.");
+      const txn = String(t.originalTransactionId), had = await env.DB.prepare('SELECT refunded FROM passes WHERE txn = ?').bind(txn).first();
+      if (t.revocationDate) await env.DB.prepare('UPDATE passes SET refunded = 1 WHERE txn = ?').bind(txn).run();
+      if (t.revocationDate || had?.refunded) throw new Fail(400, 'That purchase was refunded.');
+      await env.DB.prepare('INSERT INTO passes (txn, player, kind, at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (txn) DO UPDATE SET player = ?2').bind(txn, p.id, String(t.environment || 'Apple'), now).run();
+      return { pro: true };
+    }
+    case 'POST apple': { // Apple tells us here when a purchase is refunded
+      let n, t;
+      try { n = await fromApple(body.signedPayload, env.APPLE_ROOT); if (n.data?.signedTransactionInfo) t = await fromApple(n.data.signedTransactionInfo, env.APPLE_ROOT); } catch { throw new Fail(400, 'Not from Apple.'); }
+      const change = { REFUND: 1, REVOKE: 1, REFUND_REVERSED: 0 }[n.notificationType];
+      if (t?.bundleId === BUNDLE && change !== undefined) await env.DB.prepare('UPDATE passes SET refunded = ? WHERE txn = ?').bind(change, String(t.originalTransactionId)).run();
+      return { ok: true };
+    }
+    case 'POST report': { // a rude or misleading name
+      const p = await who(req, env), about = clean(body.name, 24);
+      if (!about) throw new Fail(400, 'Bad request.');
+      if ((await env.DB.prepare('SELECT COUNT(*) n FROM reports WHERE player = ? AND at > ?').bind(p.id, now - 864e5).first()).n >= 20) throw new Fail(429, "That's enough reports for today.");
+      await env.DB.prepare('INSERT OR IGNORE INTO reports VALUES (?, ?, ?)').bind(p.id, about, now).run();
+      return { ok: true };
+    }
     case 'POST visit': return visit(env, meta, await who(req, env), body, now, false);
     case 'POST undo': return visit(env, meta, await who(req, env), body, now, true);
     case 'GET board': return world(env, meta, await who(req, env, false), openDate(url.searchParams.get('date'), now).date, confirmed);
@@ -360,10 +424,11 @@ async function api(req, env, url) {
       return { token };
     }
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
-    case 'GET league': return league(env, await who(req, env), code, now, confirmed);
+    case 'GET league': return league(env, await member(req, env), code, now, confirmed);
     case 'POST league/new': {
-      const p = await who(req, env), name = clean(body.name, 24);
+      const p = await member(req, env), name = clean(body.name, 24);
       if (name.length < 2) throw new Fail(400, 'Give the league a name of 2 to 24 characters.');
+      if (rude.hasMatch(name)) throw new Fail(400, 'Pick a cleaner name for the league.');
       if ((await mine(env, p)).length >= MAX_LEAGUES) throw new Fail(400, `You can be in ${MAX_LEAGUES} leagues at most.`);
       const abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', c = [...crypto.getRandomValues(new Uint8Array(7))].map(x => abc[x % abc.length]).join('');
       await env.DB.batch([
@@ -372,7 +437,7 @@ async function api(req, env, url) {
       ]);
       return { code: c, leagues: await mine(env, p) };
     }
-    case 'POST league/join': { const p = await who(req, env); await join(env, p, code); return { code, leagues: await mine(env, p) }; }
+    case 'POST league/join': { const p = await member(req, env); await join(env, p, code); return { code, leagues: await mine(env, p) }; }
     case 'POST league/remove': { // leave, or the league's owner removes someone
       const p = await who(req, env), L = await env.DB.prepare('SELECT owner FROM leagues WHERE code = ?').bind(code).first(), target = String(body.id || p.id);
       if (!L || (target !== p.id && L.owner !== p.id)) throw new Fail(403, 'Only the person who set up the league can do that.');
