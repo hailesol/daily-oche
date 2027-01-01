@@ -1,5 +1,5 @@
 // The rules of the games played around one board. A game is its set-up plus the list of everything thrown, so undo is just replaying all but the last.
-import { fewest } from './rules.js';
+import { fewest, RINGS } from './rules.js';
 export const IMPOSSIBLE = [163, 166, 169, 172, 173, 175, 176, 178, 179];
 export const GAMES = {
   501: { name: '501', max: 6, min: 1, say: 'Race down to zero, finishing on a double.' },
@@ -65,6 +65,8 @@ export function replay(setup, thrown) {
   for (const e of thrown) { if (g.winner !== null) break; if (e.gone !== undefined) gone(g, e.gone); else step[setup.kind](g, e, setup); }
   return g;
 }
+// Nearest the bull starts. Two in the bull, two in the 25, or dead level and they throw again: that gives -1.
+export function nearest(marks) { const far = m => Math.hypot(...m), rank = m => far(m) <= RINGS[0] ? 0 : far(m) <= RINGS[1] ? 1 : 2, l = marks.map((m, i) => ({ m, i })).sort((a, b) => rank(a.m) - rank(b.m) || far(a.m) - far(b.m)), [a, b] = l; return rank(a.m) === rank(b.m) && (rank(a.m) < 2 || Math.abs(far(a.m) - far(b.m)) < .5) ? -1 : a.i; }
 export const numbers = (n, r = Math.random) => { const l = Array.from({ length: 20 }, (_, i) => i + 1), out = []; while (out.length < n) out.push(l.splice(Math.floor(r() * l.length), 1)[0]); return out; };
 // Who threw each dart or visit, so an undo can go back past the computer's turns.
 export function throwers(setup, thrown) { return thrown.map((e, i) => e.by ?? (e.gone !== undefined ? -1 : replay(setup, thrown.slice(0, i)).turn)); }

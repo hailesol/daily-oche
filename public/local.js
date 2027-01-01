@@ -1,12 +1,14 @@
 // 501, Killer, Around the Clock and a random ten: played around one phone or against the computer, with no account needed.
 // The same screens show a live lobby game: there the room decides what happens and this only draws it (see lobby.js).
-import { finish, fewest } from './rules.js';
-import { GAMES, IMPOSSIBLE, replay, throwers, numbers, tenNumbers } from './games.js';
-import { TOP, USUAL, botName, average, botMove } from './bot.js';
+import { finish, fewest, bed, isDouble, fitsOut } from './rules.js';
+import { GAMES, IMPOSSIBLE, replay, throwers, numbers, tenNumbers, nearest } from './games.js';
+import { TOP, USUAL, botName, average, botMove, bullThrow } from './bot.js';
 import { call, hush, calling, setCalling } from './ref.js';
+import { cameras } from './camera.js';
+import { tossScreen } from './toss.js';
 
-export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view, isPro, openPro }) {
-  let set = null, thrown = [], g = null, entry = '', note = '', plan = null, lock = null, botT = 0, net = null; // net: the live lobby this game belongs to
+export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view, isPro, openPro, api, site, openFix, photo }) {
+  let set = null, thrown = [], g = null, entry = '', note = '', plan = null, lock = null, botT = 0, net = null, tossing = null, tossT = 0, turnKey = '', said = false, lastIn = null; // net: the live lobby this game belongs to
   const isBot = i => set.bots?.[i] !== undefined && set.bots[i] !== null, mineNow = () => net ? net.me >= 0 && (set.kind === 'ten' ? !g.players[net.me].done && !g.players[net.me].out : g.turn === net.me) : !isBot(g.turn), shown = () => set.kind === 'ten' && net && net.me >= 0 ? net.me : g.turn;
   const LINE = ['501', 'ten']; // the two that use the keypad
   const read = (k, or) => { try { return JSON.parse(store.get(k)) ?? or; } catch { return or; } };
@@ -71,8 +73,10 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
       ten: [],
       clock: [choice('Doubles and trebles', 'jump', [[false, 'Count as one'], [true, 'Jump ahead']])],
     }[plan.kind]);
+    $('setCam').setAttribute('aria-checked', store.get('oche-cam') === '1');
     $('setNote').textContent = { 501: 'Key in your three-dart total after each visit. The referee does the rest.', ten: 'Ten new starting numbers, easy to hard, the same for everyone playing. Take turns, a visit each.', killer: 'Tap a double to swap it. Hit your own double once you are a killer and you lose a life.', clock: plan.jump ? 'A double moves you on two numbers, a treble three.' : 'Any part of the number counts.' }[plan.kind];
   }
+  $('setCam').onclick = () => { store.set('oche-cam', store.get('oche-cam') === '1' ? '0' : '1'); buzz(8); drawSetup(); };
   $('setAdd').onclick = () => { plan.players.push({ name: 'Player ' + (plan.players.length + 1) }); buzz(8); drawSetup(); };
   $('setBot').onclick = () => { plan.players.push({ level: USUAL }); nameBots(); buzz(8); drawSetup(); };
   $('setForm').onsubmit = e => {
@@ -80,18 +84,69 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     if (bots.every(b => b !== null)) return toast('Add at least one person.');
     if (new Set(names.map(n => n.toLowerCase())).size < names.length) return toast('Give everyone a different name.');
     store.set('oche-line2', JSON.stringify(plan.players.map((p, i) => p.level !== undefined ? { level: p.level } : { name: names[i] }))); const { start: s, legs, lives, jump, kind } = plan; store.set('oche-set-' + kind, JSON.stringify({ start: s, legs, lives, jump }));
-    start({ v: 2, kind, players: names, bots, ...(kind === 'ten' ? { targets: tenNumbers() } : {}), start: s, legs, lives, jump, numbers: plan.numbers.slice(0, names.length) }, []);
+    begin({ v: 2, kind, players: names, bots, ...(kind === 'ten' ? { targets: tenNumbers() } : {}), start: s, legs, lives, jump, numbers: plan.numbers.slice(0, names.length) });
   };
 
   /* ---- playing ---- */
   async function awake() { try { lock = await navigator.wakeLock?.request('screen'); } catch {} }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view() === 'local') awake(); });
-  function start(s, t, id) { net = null; gameId = id ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 6); clearTimeout(botT); set = s; thrown = t; g = replay(set, thrown); entry = note = ''; go('local'); awake(); buzz(30); if (!t.length) call('on'); botSoon(1800); }
+  function start(s, t, id) { net = lastIn = null; gameId = id ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 6); clearTimeout(botT); set = s; thrown = t; g = replay(set, thrown); entry = note = ''; go('local'); awake(); buzz(30); if (!t.length) call('on'); botSoon(1800); }
+  const offer = () => { if (store.get('oche-cam') === '1' && !cam.on() && !document.querySelector('dialog[open]')) cam.ask(); };
+  function begin(s) { // a new game. 501 between two or more starts with the coin or the bull
+    if (s.kind !== '501' || s.players.length < 2) { start(s, []); return offer(); }
+    net = null; clearTimeout(botT); set = g = null; thrown = []; tossing = { id: Date.now(), s, how: null, throws: s.players.map(() => null), won: null, round: 1 }; go('local'); awake(); offer();
+  }
+  function toss(how) { const t = tossing; if (!t || t.how) return; t.how = how; if (how === 'coin') { t.won = crypto.getRandomValues(new Uint32Array(1))[0] % t.throws.length; first(); } draw(); nextBull(); }
+  function first() { const t = tossing, turn = l => l && [...l.slice(t.won), ...l.slice(0, t.won)]; clearTimeout(tossT); tossT = setTimeout(() => { if (tossing !== t) return; tossing = null; tosses.off(); start({ ...t.s, players: turn(t.s.players), bots: turn(t.s.bots) }, []); }, t.how === 'coin' ? 4000 : 3000); }
+  function nextBull() { const t = tossing; if (t?.how !== 'bull' || t.won !== null) return; const i = t.throws.indexOf(null), lv = t.s.bots?.[i] ?? null; if (i >= 0 && lv !== null) { clearTimeout(tossT); tossT = setTimeout(() => { if (tossing === t) bullAt(bullThrow(lv), i); }, 1500); } }
+  function bullAt(m, i) { const t = tossing; if (!t || t.how !== 'bull' || t.won !== null || i < 0 || t.throws[i]) return; t.throws[i] = m; buzz(20);
+    if (!t.throws.includes(null)) { const k = nearest(t.throws); if (k < 0) { t.level = true; clearTimeout(tossT); tossT = setTimeout(() => { if (tossing !== t) return; t.level = false; t.again = true; t.round++; t.throws = t.throws.map(() => null); draw(); nextBull(); }, 2200); } else { t.won = k; first(); } } draw(); nextBull(); }
+  function liveToss(L, me, link) { const fresh = !net || net.phase !== 'toss'; if (!net) setTimeout(offer, 400); clearTimeout(botT); net = { ...link, me, leg: L.leg, phase: L.phase, L }; set = g = null; thrown = []; const T = L.toss, name = i => L.members.find(m => m.id === i)?.name ?? '';
+    tossing = { id: L.leg + L.code, live: true, how: T.how, round: T.round, again: !!T.again && T.won === null, won: T.won ? T.ids.indexOf(T.won) : null, throws: T.ids.map(i => T.throws[i] ?? null), names: T.ids.map(name), mine: T.ids.indexOf(link.id) }; if (fresh) { awake(); buzz(30); } if (view() === 'local') draw(); }
+  const tosses = tossScreen({ $, el, board, buzz });
+  function drawToss() {
+    const t = tossing, names = t.names ?? t.s.players, can = t.how !== 'bull' || t.won !== null ? -1 : t.live ? t.mine >= 0 && !t.throws[t.mine] ? t.mine : -1 : (i => i >= 0 && (t.s.bots?.[i] ?? null) === null ? i : -1)(t.throws.indexOf(null));
+    $('toss').hidden = false; $('locPlay').hidden = $('won').hidden = true; $('locTitle').textContent = 'Who starts?'; $('locUndo').hidden = true; refIcon();
+    tosses.draw({ ...t, names, can, me: t.live ? t.mine : -1, eye: cam.on(), may: !t.live || net.may, chooser: t.live ? net.chooser : '', pick: how => t.live ? net.toss(how) : toss(how), mark: m => t.live ? net.bull(m) : bullAt(m, can) }); t.can = can; turned();
+  }
+  function turned() { const k = tossing ? ['t', tossing.how, tossing.can, tossing.round, tossing.won].join() : g ? [net?.leg, net?.phase, thrown.length, g.turn, g.winner].join() : ''; if (k !== turnKey) { turnKey = k; cam.turn(); } }
+
+  /* ---- what a camera's darts mean in each game ---- */
+  const cam = cameras({ $, el, call: api, share, toast, buzz, say: call, site, openFix, game: {
+    mode: () => tossing ? tossing.how === 'bull' && tossing.can >= 0 ? 'each' : null : !g || g.winner !== null || net && net.phase !== 'play' || !mineNow() ? null : 'visit',
+    tossing: () => !!tossing, over: () => !tossing && (!g || g.winner !== null), dart: m => tossing?.live ? net.bull(m) : bullAt(m, tossing?.can ?? -1),
+    waiting: () => tossing ? tossing.how ? 'Hold on…' : 'First, who starts?' : !g || g.winner !== null ? 'That leg is over.' : !net && isBot(g.turn) ? 'The computer is throwing.' : `Waiting for ${g.players[g.turn].name}.`,
+    screen() { if (tossing) return { top: 'Who starts?', big: '' }; if (!g) return { top: '', big: '' }; if (g.winner !== null) return { top: g.players[g.winner].name.slice(0, 20), big: 'Won' }; const p = g.players[shown()]; return { top: p.name.slice(0, 20), big: LINE.includes(set.kind) ? String(p.left) : set.kind === 'killer' ? 'D' + p.number : p.at === 21 ? 'Bull' : String(p.at) }; },
+    read(d, off, loose) {
+      const n = d.length + off;
+      if (LINE.includes(set.kind)) { const v = total(d, off, loose), way = v.rest > 1 && n < 3 ? finish(v.rest) : null;
+        if (v.hit) return { now: true, msg: `${v.s} checkout?` }; if (v.rest < 2) return { full: true, msg: 'Bust.', call: 'bust' };
+        return n >= 3 ? { full: true, msg: `${v.s} scored, ${v.rest} left.`, call: String(v.s) } : { msg: `${v.s} so far, ${v.rest} left.${way && way.length <= 3 - n ? ` ${way.map(b => b[0] === 'S' ? b.slice(1) : b).join(', ')} to finish.` : ''}` }; }
+      const { q, full, last } = run(d, off, loose, false), me = g.players[g.turn], now = q.players[g.turn];
+      if (set.kind === 'clock') return q.winner !== null ? { now: true, msg: 'The bull?' } : { full, msg: now.at > me.at ? now.at === 21 ? 'Just the bull left.' : `On to ${now.at}.` : `Still on ${me.at === 21 ? 'the bull' : me.at}.` };
+      const h = g.players[last]; return { now: q.winner !== null, full, msg: q.winner !== null ? 'Last one standing?' : !h ? 'No damage.' : h === me && !me.killer ? `Double ${me.number}. ${me.name} is a killer.` : now.killer ? `${h === me ? `${me.name}'s own double! That` : `${h.name}`} ${h === me ? 'costs a life' : q.players[last].out ? 'is out' : 'loses a life'}.` : 'No damage.' };
+    },
+    commit(d, off, loose, already) { if (!g || !mineNow()) return false; lastIn = { leg: net?.leg, by: g.turn, from: count() }; said = already;
+      if (LINE.includes(set.kind)) { const v = total(d, off, loose), ok = add(v.hit ? { s: v.s, d: Math.min(3, d.length + off), out: true, marks: d } : { s: v.s, d: 3 }); if (!ok) said = false; return ok; }
+      return add(run(d, off, loose, true).list); },
+    async undo() { if (!lastIn || lastIn.leg !== net?.leg || count() <= lastIn.from) return false; const from = lastIn.from;
+      if (!net) { thrown = thrown.slice(0, from); g = replay(set, thrown); clearTimeout(botT); keep(); hush(); note = 'Taken back.'; draw(); return !isBot(g.turn); }
+      hush(); for (let i = count(); i > from; i--) { net.undo(); const t = Date.now(); while (count() >= i && Date.now() - t < 2500) await new Promise(r => setTimeout(r, 60)); if (count() >= i) return false; } return mineNow(); },
+  } });
+  const count = () => net && set?.kind === 'ten' ? thrown.filter(x => x.by === net.me).length : thrown.length;
+  function total(d, off, loose) { const s = d.reduce((a, m) => a + bed(...m)[1], 0), left = g.players[shown()].left, n = d.length + off, lo = fewest(s); return { s, rest: left - s, hit: s === left && lo > 0 && n >= lo && (loose ? d.some(isDouble) && fitsOut(d, s) : d.length > 0 && isDouble(d.at(-1))) }; }
+  function run(d, off, loose, fill) { // plays the darts out one at a time, as Killer and the clock need
+    const num = m => { const b = bed(...m)[0]; return b === 'Bull' || b === '25' ? 21 : +b.replace(/^[DT]/, '') || 99; }, me = g.turn, mult = m => ({ D: 2, T: 3 })[bed(...m)[0][0]] ?? 1; let q = g, last = -1; const list = [], own = g.players[me].number, room = 3 - g.dart;
+    const darts = loose ? [...d].sort((a, b) => set.kind === 'clock' ? num(a) - num(b) : (num(b) === own) - (num(a) === own)) : d;
+    const put = e => { if (q.turn !== me || q.winner !== null || list.length >= room) return false; list.push(e); q = replay(set, [...thrown, ...list]); return true; };
+    for (const m of darts) { if (set.kind === 'clock') { const at = q.players[me].at; put({ m: num(m) === at ? set.jump && at < 21 ? mult(m) : 1 : 0 }); } else { const p = isDouble(m) && num(m) < 21 ? q.players.findIndex(x => x.number === num(m) && !x.out) : -1; if (put({ p })) last = p; } }
+    for (let i = 0; i < off; i++) put(set.kind === 'clock' ? { m: 0 } : { p: -1 }); const full = q.turn !== me || q.winner !== null || list.length >= room; if (fill) while (put(set.kind === 'clock' ? { m: 0 } : { p: -1 })); return { list, q, full, last };
+  }
   async function leave() {
-    if (net) return net.leave();
+    if (net) return net.leave(); if (tossing) { cam.stop(); clearTimeout(tossT); tossing = null; tosses.off(); lock?.release?.(); lock = null; return go('games'); }
     const going = g && g.winner === null && thrown.length;
     if (going && !isPro() && !await ask("End this game? You won't be able to come back to it. With Pro, it waits in Current games.", 'End game', 'Keep playing')) return;
-    clearTimeout(botT); lock?.release?.(); lock = null; hush(); store.set('oche-now', 'null'); if (going && isPro()) toast('Kept in Current games'); go('games');
+    clearTimeout(botT); cam.stop(); lock?.release?.(); lock = null; hush(); store.set('oche-now', 'null'); if (going && isPro()) toast('Kept in Current games'); go('games');
   }
   function botSoon(wait) { // the computer takes its turn after a breath, so you can follow it
     clearTimeout(botT); if (net || !g || g.winner !== null || !isBot(g.turn)) return;
@@ -105,26 +160,29 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
       return `${was.name}: ${now.last === 'Bust' ? 'bust, stays on ' + was.left : e.s ? `${e.s} scored, ${was.left - e.s} left` : 'no score'}${how}.`; }
     return '';
   }
+  const unsaid = c => { const was = said; said = false; return was && /^(\d+|bust)$/.test(c[0]) ? c.slice(1) : c; }; // the camera may have called this score already
   function add(e) {
-    if (net) { if (!mineNow()) return; buzz(8); entry = ''; net.send(Array.isArray(e) ? e : [e], set.kind === 'ten' ? thrown.filter(x => x.by === net.me).length : thrown.length); return draw(); }
-    const before = g; thrown.push(e); g = replay(set, thrown); keep(); entry = ''; note = tell(e, before);
-    call(g.calls);
+    const list = Array.isArray(e) ? e : [e];
+    if (net) { if (!mineNow()) return false; buzz(8); entry = ''; const ok = net.send(list, count()); draw(); return ok; }
+    const before = g, calls = []; for (const x of list) { const { marks, ...y } = x; thrown.push(y); g = replay(set, thrown); calls.push(...g.calls); } e = list.at(-1); keep(); entry = ''; note = tell(e, before);
+    call(unsaid(calls));
     if (LINE.includes(set.kind)) { if (e.out) buzz([40, 60, 90]); } else if (e.p >= 0 || e.m) buzz(30); else buzz(8);
     if (g.winner !== null) { buzz([40, 60, 90]); if (set.players.length === 1 && (set.kind === 'clock' && !set.jump || set.kind === '501' && set.start === 501)) { const d = set.kind === '501' ? g.players[0].best : g.players[0].darts, b = best(); if (!(b[set.kind] <= d)) { b[set.kind] = d; store.set('oche-best', JSON.stringify(b)); } } }
-    draw(); botSoon();
+    draw(); botSoon(); return true;
   }
   function undo() { // your last dart or visit, and anything the computer has done since
     if (net) { buzz(15); hush(); return net.undo(); } if (!thrown.length) return;
     const by = throwers(set, thrown); let n = thrown.length; do n--; while (n > 0 && isBot(by[n])); thrown = thrown.slice(0, n); g = replay(set, thrown); keep(); hush(); buzz(15); note = 'Taken back.'; entry = ''; draw(); botSoon(); }
   function remote(L, me, link) { // the latest from a live lobby
+    if (tossing) { tossing = null; tosses.off(); } if (!net) setTimeout(offer, 400);
     const fresh = !net || set?.players.join() !== L.set.players.join() || set.kind !== L.set.kind || net.leg !== L.leg, old = fresh ? 0 : thrown.length, more = L.thrown.length > old, moved = L.thrown.length !== old || fresh;
     clearTimeout(botT); net = { ...link, me, leg: L.leg, phase: L.phase, L }; set = L.set; thrown = L.thrown; g = replay(set, thrown);
     if (fresh) { entry = ''; note = ''; awake(); buzz(30); if (!thrown.length) call('on'); }
     if (moved && !more && !fresh) { note = 'Taken back.'; hush(); }
     if (more || fresh && thrown.length) {
       let k = thrown.length - 1; if (set.kind === 'ten' && me >= 0) for (let i = k; i >= old; i--) if (thrown[i].by === me) { k = i; break; } // everyone throws at once, so yours is the one to talk about
-      const e = thrown[k], was = replay(set, thrown.slice(0, k)), mineHere = e.by === me, said = k === thrown.length - 1 ? g.calls : replay(set, thrown.slice(0, k + 1)).calls; note = tell(e, was);
-      if (!fresh) { if (g.winner !== null) call(g.calls); else if (set.kind !== 'ten' || mineHere || e.gone !== undefined) call(said); }
+      const e = thrown[k], was = replay(set, thrown.slice(0, k)), mineHere = e.by === me, words = k === thrown.length - 1 ? g.calls : replay(set, thrown.slice(0, k + 1)).calls; note = tell(e, was);
+      if (!fresh) { if (g.winner !== null) call(g.calls); else if (set.kind !== 'ten' || mineHere || e.gone !== undefined) call(mineHere ? unsaid(words) : words); }
       if (e.out && (set.kind !== 'ten' || mineHere) || g.winner !== null) buzz([40, 60, 90]); else if (g.turn === me && was.turn !== me && set.kind !== 'ten') buzz(40);
     }
     if (view() === 'local') draw();
@@ -138,7 +196,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   const avg = p => p.darts ? (p.scored / p.darts * 3).toFixed(1) : '–';
 
   function draw() {
-    if (!g) return go('games');
+    if (tossing) return drawToss(); $('toss').hidden = true; $('locUndo').hidden = false; if (!g) return go('games'); turned();
     const over = g.winner !== null, me = g.players[g.turn]; refIcon();
     const mine = mineNow(); $('locPlay').classList.toggle('wait', !mine); for (const k of ['x-pad', 'k-foot', 'c-foot']) $(k).inert = !mine; $('locBack').setAttribute('aria-label', net ? 'Leave the match' : 'Back to games');
     $('locTitle').textContent = net && net.L.legs.length > 1 ? `${set.kind === '501' ? set.start : GAMES[set.kind].name}, leg ${net.leg + 1}${net.L.fix ? '' : ` of ${net.L.legs.length}`}` : set.kind === 'ten' ? 'Random ten' : set.kind === '501' ? set.legs > 1 ? `${set.start}, leg ${g.leg}` : String(set.start) : GAMES[set.kind].name; $('locUndo').disabled = net ? net.me < 0 || net.L.undoable !== net.L.order[net.me] : !throwers(set, thrown).some(i => i >= 0 && !isBot(i));
@@ -156,7 +214,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
       $('k-who').textContent = net && mine ? 'You' : me.name; $('k-dots').replaceChildren(thrownDots());
       $('k-say').textContent = net && mine ? me.killer ? 'are a killer. Tap anyone whose double you hit.' : `need double ${me.number} to become a killer.` : me.killer ? mine ? 'is a killer. Tap anyone whose double you hit.' : 'is a killer.' : `needs double ${me.number} to become a killer.`;
       $('k-rows').replaceChildren(...g.players.map((p, i) => {
-        const b = el('button', '', [i === g.turn ? 'now' : '', p.killer ? 'armed' : '', p.out ? 'gone' : ''].join(' ')); b.type = 'button'; b.disabled = !mine || p.out || !me.killer && p !== me;
+        const b = el('button', '', [i === g.turn ? 'now' : '', p.killer ? 'armed' : '', p.out ? 'gone' : ''].join(' ')); b.type = 'button'; b.disabled = !mine || cam.on() || p.out || !me.killer && p !== me;
         const mid = el('span', p.name, 'nm'); mid.append(el('small', p.out ? 'Out' : p.killer ? 'Killer' : 'Not a killer yet')); b.append(el('b', 'D' + p.number), mid, pips(p.lives, set.lives)); b.onclick = () => add({ p: i }); return b;
       }));
     }
@@ -177,7 +235,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     const rows = g.players.map((p, i) => ({ p, i })).sort((a, b) => (b.i === g.winner) - (a.i === g.winner) || (k === '501' ? b.p.legs - a.p.legs || a.p.left - b.p.left : k === 'clock' ? b.p.at - a.p.at : 0));
     $('wonRows').hidden = solo; $('wonRows').replaceChildren(...rows.map(({ p }) => { const li = el('li'); li.append(el('span', p.name), el('b', k === '501' ? set.legs > 1 ? plural(p.legs, 'leg') : p.left ? `${p.left} left` : 'Won' : k === 'clock' ? p.at > 21 ? 'Home' : p.at === 21 ? 'Needed the bull' : `Reached ${p.at}` : p.out ? 'Out' : 'Won')); if (k === '501') li.append(el('small', `Avg ${avg(p)}`)); return li; }));
   }
-  $('wonAgain').onclick = () => { const s = { ...set }; if (s.kind === 'killer') s.numbers = numbers(s.players.length); if (s.kind === 'ten') s.targets = tenNumbers(); if (s.players.length > 1) { s.players = [...s.players.slice(1), s.players[0]]; if (s.bots) s.bots = [...s.bots.slice(1), s.bots[0]]; } start(s, []); }; // the order moves round, so somebody else throws first
+  $('wonAgain').onclick = () => { const s = { ...set }; if (s.kind === 'killer') s.numbers = numbers(s.players.length); if (s.kind === 'ten') s.targets = tenNumbers(); if (s.players.length > 1 && s.kind !== '501') { s.players = [...s.players.slice(1), s.players[0]]; if (s.bots) s.bots = [...s.bots.slice(1), s.bots[0]]; } begin(s); }; // the order moves round, so somebody else throws first
   $('wonMenu').onclick = leave;
   $('wonShare').onclick = () => { const w = g.players[g.winner]; share(`${GAMES[set.kind].name} on The Oche: ${g.players.length > 1 ? `${w.name} won` : 'done'}${set.kind === '501' ? `, averaging ${avg(w)}` : ` in ${w.darts} darts`}.`, null); };
 
@@ -196,6 +254,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   }
   async function out() { // how many darts the finish took
     const me = g.players[shown()], n = me.left, lo = fewest(n); if (!lo || !mineNow()) return;
+    if (net?.L.verify) { const v = await photo(n); if (!g || !mineNow()) return; if (v === 'bust') add({ s: n, d: 3 }); else if (v) add({ s: n, d: v.used, out: true, marks: v.marks }); else { entry = ''; draw(); } return; }
     $('outHead').textContent = `${n} checkout!`; $('outSay').textContent = `How many darts did ${net ? 'you' : me.name} use?`; for (const b of $('outDarts').children) b.disabled = +b.dataset.n < lo; $('out').returnValue = ''; $('out').showModal();
     const v = await new Promise(ok => $('out').addEventListener('close', () => ok($('out').returnValue), { once: true }));
     if (v === 'bust') add({ s: n, d: 3 }); else if (+v) add({ s: n, d: +v, out: true }); else { entry = ''; draw(); }
@@ -205,5 +264,5 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   $('k-miss').onclick = () => add({ p: -1 }); $('k-end').onclick = () => { if (net) return add(Array.from({ length: 3 - g.dart }, () => ({ p: -1 }))); const t = g.turn, d = 3 - g.dart; for (let i = 0; i < d && g.turn === t; i++) { thrown.push({ p: -1 }); g = replay(set, thrown); } keep(); buzz(15); draw(); botSoon(); };
   $('c-miss').onclick = () => add({ m: 0 }); $('c-hit').onclick = () => add({ m: 1 }); $('c-dbl').onclick = () => add({ m: 2 }); $('c-tre').onclick = () => add({ m: 3 });
   for (const k of Object.keys(GAMES)) $('tile-' + k).onclick = () => { buzz(8); open(k); };
-  return { hub, draw, drawSetup, press, leave, remote, recover, resume, current, forget, say, slider, title: x => x.kind === '501' ? String(x.start) : GAMES[x.kind].name, and, off: () => { net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
+  return { hub, draw, drawSetup, press, leave, remote, recover, resume, current, forget, say, slider, title: x => x.kind === '501' ? String(x.start) : GAMES[x.kind].name, and, refused: () => { said = false; cam.refused(); }, toss: liveToss, camOn: () => store.get('oche-cam') === '1', setCam: v => store.set('oche-cam', v ? '1' : '0'), off: () => { cam.stop(); clearTimeout(tossT); tossing = null; tosses.off(); net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
 }

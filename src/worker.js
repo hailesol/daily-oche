@@ -5,6 +5,7 @@ import { BANDS } from '../public/games.js';
 import { fromApple } from './apple.js';
 import { COMP_SCHEMA, compRoute, quit } from './comps.js';
 export { Lobby } from './lobby.js';
+export { Link } from './link.js';
 
 const FIX = 20_000;          // how long the latest score can be undone
 const GRACE = 2 * 3600_000;  // finish a game that was under way at midnight
@@ -67,6 +68,7 @@ function setup(env) {
     for (const c of ['pass', 'salt', 'recover']) if (!have.has(c)) await env.DB.prepare(`ALTER TABLE players ADD COLUMN ${c} TEXT`).run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
     // began: for a past challenge, the day it was played. Empty for a game played on its own day, and only those count on leaderboards and in stats.
     if (!(await env.DB.prepare("SELECT 1 FROM pragma_table_info('games') WHERE name = 'began'").first())) await env.DB.prepare('ALTER TABLE games ADD COLUMN began TEXT').run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; });
+    if (!(await env.DB.prepare("SELECT 1 FROM pragma_table_info('comps') WHERE name = 'verify'").first())) await env.DB.prepare('ALTER TABLE comps ADD COLUMN verify INTEGER NOT NULL DEFAULT 0').run().catch(e => { if (!/duplicate/i.test(String(e))) throw e; }); // must checkouts be checked by camera?
     await env.DB.batch([['seed', random(32)], ['launch', dateAt(Date.now())]].map(([k, v]) => env.DB.prepare('INSERT OR IGNORE INTO meta VALUES (?, ?)').bind(k, v)));
     return Object.fromEntries((await env.DB.prepare('SELECT k, v FROM meta').all()).results.map(r => [r.k, r.v]));
   })().catch(e => { boot = undefined; throw e; });
@@ -429,6 +431,14 @@ async function api(req, env, url) {
       const token = random(24); await env.DB.prepare('INSERT INTO cameras VALUES (?, ?, ?)').bind(await sha(token), r.player, now + CAMERA_FOR).run();
       return { token };
     }
+    case 'POST link': { // a code for a second device to be the camera. No account needed, so it's limited by connection
+      const count = await guard(env, meta, req, 'link', now); await count(); const link = c => env.LINK.get(env.LINK.idFromName(c));
+      for (let i = 0; i < 5; i++) { const c = spell(7), key = await link(c).open(); if (key) return { code: c, key }; } throw new Fail(503, 'Try again in a moment.');
+    }
+    case 'POST link/claim': {
+      const missed = await guard(env, meta, req, 'claim', now), c = tidy(body.code), key = /^[A-Z0-9]{7}$/.test(c) ? await env.LINK.get(env.LINK.idFromName(c)).claim() : null;
+      if (!key) { await missed(); throw new Fail(404, 'That camera code has been used or has expired. Get a new one from the game.'); } return { code: c, key };
+    }
     case 'POST lobby': { // a new room, 40 a day at most
       const p = await who(req, env), day = dateAt(now), k = 'lobby:' + p.id, had = await env.DB.prepare('SELECT date, n FROM signups WHERE who = ?').bind(k).first();
       if (had?.date === day && had.n >= 40) throw new Fail(429, "That's enough lobbies for today.");
@@ -483,6 +493,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (!url.pathname.startsWith('/api/')) return new Response('Not found', { status: 404 });
+    if (url.pathname === '/api/link/live') { const c = tidy(url.searchParams.get('code')); if (req.headers.get('upgrade') !== 'websocket' || !/^[A-Z0-9]{7}$/.test(c)) return json({ error: 'Not allowed.' }, 403); return env.LINK.get(env.LINK.idFromName(c)).fetch(req); }
     if (url.pathname === '/api/lobby/live') { // the live connection to a room, opened with a one-time ticket
       const c = tidy(url.searchParams.get('code'));
       if (req.headers.get('upgrade') !== 'websocket' || !/^[A-Z0-9]{6}$/.test(c)) return json({ error: 'Not allowed.' }, 403);

@@ -13,7 +13,7 @@ export function lobbies({ $, el, call, go, ask, share, toast, buzz, site, view, 
     clearTimeout(retry); const s = new WebSocket(`${site.replace(/^http/, 'ws')}/api/lobby/live?code=${code}&ticket=${ticket}`); ws?.close(); ws = s; heard = Date.now();
     s.onopen = () => { tries = 0; $('lobNet').hidden = true; };
     s.onmessage = e => { if (ws !== s) return; heard = Date.now(); if (e.data === 'pong') return; const d = JSON.parse(e.data);
-      if (d.t === 'no') { if (d.pro) openPro(d.why); else toast(d.why, 4500); draw(); } else if (d.t === 'bye') { const k = d.kicked; stop(); toast(k ? 'The host removed you from the lobby.' : 'That lobby has closed.'); go('lobby'); } else if (d.t === 'lobby') { const was = L; me = d.me; L = d.lobby; if (was?.thrown?.length !== L.thrown?.length || was?.leg !== L.leg) waitedFrom = Date.now(); update(); } };
+      if (d.t === 'no') { if (d.pro) openPro(d.why); else toast(d.why, 4500); local().refused(); draw(); } else if (d.t === 'bye') { const k = d.kicked; stop(); toast(k ? 'The host removed you from the lobby.' : 'That lobby has closed.'); go('lobby'); } else if (d.t === 'lobby') { const was = L; me = d.me; L = d.lobby; if (was?.thrown?.length !== L.thrown?.length || was?.leg !== L.leg) waitedFrom = Date.now(); update(); } };
     s.onclose = () => { if (ws !== s) return; ws = null; if (code) again(); };
   }
   function again() { clearTimeout(retry); $('lobNet').hidden = false; retry = setTimeout(async () => { if (!code) return; try { connect((await call('lobby/join', { code })).ticket); } catch (e) { if (e.status === 0 || e.status >= 500 || e.status === 429) { tries++; again(); } else { stop(); toast(e.message, 4000); go('lobby'); } } }, Math.min(8000, 400 * 2 ** tries)); }
@@ -34,19 +34,19 @@ export function lobbies({ $, el, call, go, ask, share, toast, buzz, site, view, 
 
   /* ---- each time the room changes ---- */
   function update() {
-    const playing = L.phase !== 'room' && L.match !== null && L.set, key = L.phase === 'room' ? 'room' : 'match';
-    if (playing) { const at = L.order.indexOf(me); local().remote(L, at, link); if (seen !== 'match') { seen = key; if (['lobby', 'local', 'games', 'home'].includes(view())) go('local'); } }
+    const tossing = L.phase === 'toss', playing = tossing || L.phase !== 'room' && L.set, key = L.phase === 'room' ? 'room' : 'match';
+    if (playing) { const at = L.order.indexOf(me); link.id = me; link.may = boss() || !!L.fix; link.chooser = name(L.boss); local()[tossing ? 'toss' : 'remote'](L, at, link); if (seen !== 'match') { seen = key; if (['lobby', 'local', 'games', 'home'].includes(view())) go('local'); } }
     else { if (seen === 'match') { local().off(); seen = key; if (view() === 'local') go('lobby'); } seen = key; }
     if (view() === 'lobby') draw(); away();
   }
   function away() { // somebody everyone is waiting for has dropped off
-    let who = null; if (L?.phase === 'play') { const g = replay(L.set, L.thrown), m = i => L.members.find(x => x.id === L.order[i]);
+    let who = null; if (L?.phase === 'toss' && L.toss.how === 'bull' && L.toss.won === null) { who = L.members.find(m => L.toss.ids.includes(m.id) && !L.toss.throws[m.id] && !m.here); if (who?.id === me) who = null; } if (L?.phase === 'play') { const g = replay(L.set, L.thrown), m = i => L.members.find(x => x.id === L.order[i]);
       if (L.set.kind !== 'ten') who = m(g.turn); else if (g.players.every((p, i) => p.done || p.out || !m(i)?.here)) who = m(g.players.findIndex(p => !p.done && !p.out)); if (who?.here || who?.id === me) who = null; }
     $('lobAway').hidden = !who || view() !== 'local'; if (!who) return; $('lobAwaySay').textContent = `${who.name} is away.${boss() ? '' : ` ${name(L.boss)} can play on without them.`}`; const wait = L.fix ? Math.ceil(((who.away ?? Date.now()) + who.claim - Date.now()) / 1000) : 0; if (L.fix) $('lobAwaySay').textContent = `${who.name} is away.${wait > 0 ? ` If they're not back in ${wait} seconds you can claim the match.` : ''}`; $('lobSkip').hidden = !boss() || wait > 0; $('lobSkip').textContent = L.fix ? 'Claim the match' : `Play on without ${who.name}`;
     $('lobSkip').onclick = async () => { if (await ask(L.fix ? `Claim the match? It goes down as a win for you.` : `Play on without ${who.name}? They're out of this match.`, L.fix ? 'Claim it' : 'Play on', 'Wait')) send({ t: 'kick', id: who.id }); };
   }
   const link = {
-    send: (e, n) => send({ t: 'throw', e, n }), undo: () => send({ t: 'undo' }),
+    send: (e, n) => send({ t: 'throw', e, n }), undo: () => send({ t: 'undo' }), toss: how => send({ t: 'toss', how }), bull: mark => send({ t: 'bull', mark }),
     leave: async () => { // walking out of an online match loses it
       const playing = L?.ids?.includes(me) && L.phase !== 'over' && L.phase !== 'room'; if (!code) return go('games');
       if (!await ask(playing ? "Leave the match? You'll lose it, and you can't come back." : 'Leave the lobby?', playing ? 'Leave and lose' : 'Leave', 'Stay')) return;
@@ -84,6 +84,7 @@ export function lobbies({ $, el, call, go, ask, share, toast, buzz, site, view, 
       if (host && m.id !== me) { const x = el('button', '', 'off'); x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; x.setAttribute('aria-label', `Remove ${m.name}`); x.onclick = async () => { if (bot || await ask(`Remove ${m.name} from the lobby?`, 'Remove')) send({ t: 'kick', id: m.id }); }; li.append(x); }
       return li;
     }));
+    $('lobVerify').hidden = !!fix || !host || busy; $('lobVerify').setAttribute('aria-checked', !!L.verify); $('lobVerSay').hidden = !L.verify; $('lobCam').setAttribute('aria-checked', local().camOn());
     $('lobBot').hidden = !host || busy || L.members.length >= 6;
     const ten = L.mode === 'ten', one = L.mode === 'one';
     for (const b of $('lobMode').children) { b.setAttribute('aria-pressed', b.dataset.mode === L.mode); b.disabled = !host || busy; b.classList.toggle('locked', b.dataset.mode !== 'one' && !isPro() && L.mode !== b.dataset.mode); }
@@ -104,6 +105,7 @@ export function lobbies({ $, el, call, go, ask, share, toast, buzz, site, view, 
   $('lobNew').onclick = () => { buzz(8); enter('lobby', {}); };
   $('lobForm').onsubmit = e => { e.preventDefault(); const c = $('lobEnter').value.trim(); if (c) { document.activeElement?.blur(); enter('lobby/join', { code: c }); } };
   $('lobInvite').onclick = () => share(L?.fix ? `I'm ready for our ${L.fix.title} match on The Oche` : `Join my darts lobby on The Oche. Code ${code}`, `${site}/?lobby=${code}`);
+  $('lobVerify').onclick = () => { buzz(8); send({ t: 'verify', on: !L.verify }); }; $('lobCam').onclick = () => { buzz(8); local().setCam(!local().camOn()); draw(); };
   $('lobBot').onclick = () => { buzz(8); send({ t: 'bot', level: USUAL }); };
   $('lobMode').onclick = e => { const b = e.target.closest('button'); if (!b) return; buzz(8); const m = b.dataset.mode; if (m !== 'one' && !isPro()) return openPro(m === 'ten' ? 'Random ten comes with Pro.' : 'Playlists come with Pro. Mix your games, set the legs, and see who wins the lot.'); send({ t: 'mode', mode: m }); };
   $('lobAdd').onclick = e => { const b = e.target.closest('button'); if (b) { buzz(8); list(L.mode === 'one' ? [{ kind: b.dataset.k, legs: L.list[0]?.legs ?? 1 }] : [...L.list, { kind: b.dataset.k, legs: 1 }]); } };

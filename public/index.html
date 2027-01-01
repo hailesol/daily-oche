@@ -101,7 +101,7 @@
 <section id="setup" class="page" hidden>
   <button class="up" id="setBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
   <h2 id="setName"></h2><p id="setSay"></p>
-  <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><div class="pair"><button type="button" id="setAdd">Add a player</button><button type="button" id="setBot">Add the computer</button></div><div id="setOptions"></div><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
+  <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><div class="pair"><button type="button" id="setAdd">Add a player</button><button type="button" id="setBot">Add the computer</button></div><div id="setOptions"></div><button type="button" id="setCam" class="switch" role="switch" aria-checked="false"><span>Auto-score with a camera</span><i aria-hidden="true"></i></button><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
 </section>
 
 <section id="comps" class="page" hidden>
@@ -143,13 +143,20 @@
     <h3 id="lobHead">What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-mode="one">One game</button><button data-mode="list">Playlist</button><button data-mode="ten">Random ten</button></div>
     <ol id="lobList"></ol><div id="lobAdd"><button data-k="501">Add 501</button><button data-k="killer">Add Killer</button><button data-k="clock">Add Clock</button></div>
     <p id="lobTen" hidden>Ten new starting numbers, picked when you start. It's played on its own, so it can't go in a playlist.</p>
+    <button id="lobVerify" class="switch" role="switch" aria-checked="false"><span>Checkouts must be checked by camera</span><i aria-hidden="true"></i></button>
+    <p class="small" id="lobVerSay" hidden>Every checkout needs the auto-score camera or a photo, like the daily ten.</p>
+    <button id="lobCam" class="switch" role="switch" aria-checked="false"><span>Auto-score my darts with a camera</span><i aria-hidden="true"></i></button>
     <p class="small" id="lobSum"></p><button class="go" id="lobGo">Start the match</button><p id="lobHold" role="status"></p><button class="quiet" id="lobLeave">Leave the lobby</button>
   </div>
 </section>
 
 <section id="local" hidden>
-  <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button class="quiet" id="locUndo">Undo</button></div></header>
+  <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locCam" aria-label="Auto-score with a camera" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.600"/></svg></button><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button class="quiet" id="locUndo">Undo</button></div></header>
   <div id="lobAway" role="status" hidden><p id="lobAwaySay"></p><button id="lobSkip"></button></div>
+  <div id="toss" hidden><p id="tossWho"></p><p id="tossSay" role="status"></p>
+    <div id="tossPick"><p id="tossNames"></p><button class="go" id="doCoin">Flip a coin</button><button id="doBull">Throw for the bull</button></div>
+    <div id="tossCoin" hidden><div id="coin"><b></b><b></b></div></div>
+    <div id="tossBull" hidden><div id="bullBoard"></div><ol id="bullRows"></ol><button id="bullOff">Nowhere near</button></div></div>
   <div id="locPlay">
     <div id="p-501" hidden><ol id="x-scores"></ol>
       <div id="x-stage"><div><p id="x-who"></p><p id="x-left"></p><ul id="x-way" aria-label="Suggested finish"></ul></div><div id="x-board"></div></div>
@@ -158,6 +165,9 @@
     <div id="p-clock" hidden><div class="turn"><p class="big" id="c-who"></p><p id="c-tot"></p></div><div id="c-stage"><p id="c-num"></p><div id="c-board"></div></div><ol id="c-rows"></ol>
       <div class="foot" id="c-foot"><div id="c-dots"></div><button class="go" id="c-hit"></button><div class="pair" id="c-more"><button id="c-dbl">Double</button><button id="c-tre">Treble</button></div><button id="c-miss">Miss</button></div></div>
   </div>
+  <div id="eye" hidden><div id="eyeView"><video id="eyeCam" playsinline muted></video><p id="eyeFar" hidden></p></div>
+    <div id="eyeInfo"><ul id="eyeDarts" aria-label="Darts in the board"></ul><p id="eyeMsg" role="status"></p></div>
+    <select id="eyePick" aria-label="Camera" hidden></select><div id="eyeBtns"><button id="eyeFix">Fix it</button><button id="eyeMiss">A dart missed</button><button class="quiet" id="eyeStop">Turn off</button></div></div>
   <div id="won" hidden><div class="rays" aria-hidden="true"></div><p id="wonTop"></p><p id="wonName"></p><p id="wonSub"></p><ol id="wonRows"></ol><div id="wonNet" hidden><button class="go" id="wonNext"></button><button id="wonRoom">Call it a draw</button><p id="wonWait" role="status"></p><button class="quiet" id="wonLeave">Leave</button></div><button class="go" id="wonAgain">Play again</button><div class="pair"><button id="wonMenu">Games</button><button id="wonShare">Share it</button></div><button class="quiet" id="wonUndo">That last dart was wrong</button></div>
 </section>
 
@@ -185,7 +195,7 @@
     <li><b>Checked out?</b> Say how many darts you used and take a photo before you pull them. The game finds your darts and checks the finish. If it gets one wrong, tap to fix it. The photo never leaves your phone.</li>
     <li><b>Fewest darts wins.</b> The leaderboard shows the darts you took for all ten legs.</li>
     <li><b>Want more?</b> Play up to three past challenges a day, and three online legs a day. Pro takes away both limits and adds 501 leagues and knockouts, playlists, Random ten, Current games and daily leagues.</li>
-    <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart and keeps score.</li>
+    <li><b>Rather not type?</b> Tap Auto-score, or the camera button in any other game, and prop a phone in front of your board. It reads every dart and keeps score. You can link a second phone or a webcam too.</li>
     <li><b>No photo?</b> The checkout still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
   </ol>
@@ -201,6 +211,10 @@
   <button data-v="table"><svg viewBox="0 0 24 24"><path d="M3 21v-8h5.5v8M8.500 21V4h7v17M15.500 21v-6H21v6M2 21h20"/></svg>Leaderboard</button>
   <button data-v="you"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.500"/><path d="M3.500 21c1-5 4.500-7 8.500-7s7.500 2 8.500 7"/></svg>You</button>
 </nav>
+
+<section id="lensPage" hidden><div id="lensView"><video id="lensCam" playsinline muted></video></div>
+  <div id="lensInfo"><form id="lensForm" hidden><h2>Link this camera</h2><label for="lensCode">Enter the code on the screen you're playing on</label><div class="row"><input id="lensCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD234"><button class="go">Link</button></div><p id="lensNote" role="alert"></p></form>
+  <div id="lensOn" hidden><p id="lensTop"></p><p id="lensBig"></p><p id="lensMsg" role="status"></p><select id="lensPick" aria-label="Camera" hidden></select><p class="small">Keep this screen on. The picture stays on this device. Only where your darts land is passed to your game.</p></div></div></section>
 
 <div id="cheer" hidden><div class="rays" aria-hidden="true"></div><p id="cheerN"></p><p id="cheerT"></p></div>
 <p id="toast" role="status" hidden></p>
@@ -224,6 +238,13 @@
     <button id="useOther">Use another phone as the camera</button>
     <p class="small">Prop the camera up so it can't move, out of the way of your darts, with the whole board in view and well lit. The straighter on, the better it scores. A USB webcam works too: open the game on that computer.</p></div>
   <div id="autoPair" hidden><p>Scan this with the phone you're using as the camera. It scores for you, and this screen keeps up.</p><div id="qr"></div><p id="pairMsg" role="status"></p><button class="quiet" id="pairCopy">Copy the link instead</button></div>
+</dialog>
+
+<dialog id="eyeAsk" aria-labelledby="eyeHead">
+  <header><h2 id="eyeHead">Auto-score</h2><button class="quiet" id="eyeNo">Not now</button></header>
+  <div id="eyeChoose"><p>Point a camera at your board and just throw. It reads your darts and keeps the score.</p><button class="go" id="eyeHere">Use this device's camera</button><button id="eyeThere">Link another phone or a webcam</button>
+    <p class="small">Prop it up so it can't move, out of the way of your darts, with the whole board in view and well lit. The straighter on, the better it scores.</p></div>
+  <div id="eyePair" hidden><p>Scan this with the phone that will watch the board.</p><div id="eyeQr"></div><p>Using a webcam? On that computer, open <b id="eyeSite"></b> and enter</p><p id="eyeCode"></p><p id="eyeWait" role="status"></p><button class="quiet" id="eyeSend">Send the link instead</button></div>
 </dialog>
 
 <dialog id="live" aria-labelledby="liveTarget">

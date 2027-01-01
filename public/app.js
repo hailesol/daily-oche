@@ -5,7 +5,9 @@ import {call as shout,hush,calling,setCalling} from './ref.js';
 import {localGames} from './local.js';
 import {lobbies} from './lobby.js';
 import {competitions} from './comps.js';
+import {beCamera} from './camera.js';
 import {fewest as canOut} from './rules.js';
+const lensCode=new URLSearchParams(location.search).get('eye'); // this device is only the camera for a game elsewhere
 const $=i=>document.getElementById(i),N=10,PX=800;
 const IMPOSSIBLE=[163,166,169,172,173,175,176,178,179];
 const el=(tag,text='',cls='')=>{const x=document.createElement(tag);x.textContent=text;x.className=cls;return x};
@@ -71,6 +73,7 @@ function go(v){
 const need=()=>{if(S&&!S.done&&canOut(S.left))shout('r'+S.left)};
 $('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
 function draw(){
+  if(lensCode!==null)return;
   const on=!!S&&!editing,fin=on&&S.done,p=on&&view==='play';
   const free=!editing&&FREE.includes(view);$('boot').hidden=booted;$('games').hidden=view!=='games'||editing;$('setup').hidden=view!=='setup'||editing;$('local').hidden=view!=='local'||editing;$('lobby').hidden=view!=='lobby'||editing;$('comps').hidden=view!=='comps'||editing;$('comp').hidden=view!=='comp'||!on;
   document.body.dataset.view=free?view:on?(fin&&p?'over':view):'start';$('home').hidden=!on||view!=='home';$('days').hidden=!on||view!=='days';
@@ -141,19 +144,21 @@ addEventListener('keydown',e=>{if(view==='local'&&!document.querySelector('dialo
 $('undo').onclick=async()=>{hush();linkedAt=Date.now();await send('undo',{},()=>'Taken back. Key in the right total.');draw()};
 
 /* ---- photo of a checkout ---- */
-let used=0,fixing=null,stream=null,claim=0,marks=[],zoom=null,scan=0,turn=0,auto=false,found=true;
+let used=0,fixing=null,stream=null,claim=0,marks=[],zoom=null,scan=0,turn=0,auto=false,found=true,proofFor=null; // proofFor: another game wants a checked finish back from the photo screen
 $('guide').innerHTML=RINGS.slice(1).map(r=>`<circle class="w" r="${r}"/>`).join('')+ORDER.map((n,i)=>`<path d="M${pt(16,i*18+9)}L${pt(170,i*18+9)}"/><text x="${pt(189,i*18).split(' ')[0]}" y="${pt(189,i*18).split(' ')[1]}" dy=".34em">${n}</text>`).join('')+'<g></g>';
 const dots=(m,k=1)=>m.map(([x,y])=>`<circle cx="${+x}" cy="${+y}" r="${10/k}" fill="none" stroke="#000" stroke-width="${6/k}"/><circle cx="${+x}" cy="${+y}" r="${10/k}" fill="none" stroke="#ffe14a" stroke-width="${3.2/k}"/><circle cx="${+x}" cy="${+y}" r="${1.7/k}" fill="#ffe14a"/>`).join('');
 const pixels=c=>c.getContext('2d',{willReadFrequently:true});
 const canvas=n=>pixels(Object.assign(document.createElement('canvas'),{width:n,height:n})),tiny=canvas(212),input=canvas(640);
 function stop(){clearInterval(scan);stream?.getTracks().forEach(t=>t.stop());stream=null}
 const shut=()=>{turn++;stop();fixing=null;if($('shot').open)$('shot').close()};
-$('shot').addEventListener('close',()=>{turn++;stop()});
+const answer=v=>{const f=proofFor;proofFor=null;shut();f?.(v)};
+$('shot').addEventListener('close',()=>{turn++;stop();if(proofFor&&!$('shot').open)answer(null)});
 const least=()=>Math.max(fewest(claim),marks.length);
 function usedRow(){const lo=least();if(used&&used<lo)used=lo;if(lo===3)used=3;$('used').hidden=!!fixing;
   for(const b of $('used').querySelectorAll('button')){const v=+b.dataset.n;b.disabled=v<lo;b.setAttribute('aria-pressed',v===used)}}
 $('used').onclick=e=>{const v=+e.target.dataset.n;if(v){used=v;paint()}};
-async function openShot(n){claim=n;used=0;marks=[];$('shotHead').textContent=`${n} checkout!`;$('shot').showModal();warmUp();await aim()}
+const photo=n=>new Promise(ok=>{proofFor=ok;openShot(n)});
+async function openShot(n){$('noPhoto').hidden=!!proofFor;claim=n;used=0;marks=[];$('shotHead').textContent=`${n} checkout!`;$('shot').showModal();warmUp();await aim()}
 async function aim(){
   if(fixing)return;
   const t=++turn;marks=[];auto=false;zoomTo(null);$('cam').hidden=false;$('still').hidden=true;$('sweep').hidden=true;$('aimBtns').hidden=false;$('markBtns').hidden=true;$('frame').className='frame';$('snap').disabled=true;paint();
@@ -162,7 +167,7 @@ async function aim(){
     const st=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:1280}}});
     if(t!==turn||!$('shot').open){st.getTracks().forEach(x=>x.stop());return}
     stream=st;$('cam').srcObject=stream;await $('cam').play();$('snap').disabled=false;guide();scan=setInterval(guide,250)}
-  catch{if(t===turn)$('shotMsg').textContent="The camera didn't open. Allow it in your browser's settings, or continue without a photo."}}
+  catch{if(t===turn)$('shotMsg').textContent=`The camera didn't open. Allow it in your browser's settings, ${proofFor?'':'or continue without a photo.'}`.replace(/, $/,'.')+(proofFor?' This match needs a photo of every checkout. You can also go back and link another phone with the camera button.':'')}}
 function grab(c,size){const v=$('cam'),q=Math.min(v.videoWidth,v.videoHeight);if(!q)return false;c.drawImage(v,(v.videoWidth-q)/2,(v.videoHeight-q)/2,q,q,0,0,size,size);return true}
 function lined(){ // are black and cream beds, and the red rings, where the guide expects them?
   if(!grab(tiny,212))return false;const d=tiny.getImageData(0,0,212,212).data;
@@ -203,11 +208,11 @@ $('frame').onclick=e=>{if($('markBtns').hidden||busy)return;
   paint()};
 $('clear').onclick=()=>{if(zoom)zoomTo(null);else{marks=[];auto=false;found=true}paint()};$('retake').onclick=aim;
 $('confirm').onclick=async()=>{if(fixing){const f=fixing,m=marks;shut();return f(m)}
-  const n=claim;$('confirm').disabled=true;$('shotMsg').textContent='Saving…';
+  if(proofFor)return answer({marks,used,auto});const n=claim;$('confirm').disabled=true;$('shotMsg').textContent='Saving…';
   const before=S.cleared;if(!await checkout(n,used,{marks,auto})){if(S.cleared!==before||S.done)return shut();$('confirm').disabled=false;$('shotMsg').textContent=msg}};
 $('noPhoto').onclick=async()=>{if(!used){$('shotMsg').textContent='First say how many darts you used.';$('used').classList.remove('nudge');void $('used').offsetWidth;$('used').classList.add('nudge');return}const n=claim,d=used;shut();await checkout(n,d)};
-$('notDouble').onclick=async()=>{const n=claim;shut();await send('visit',{score:n},()=>`Bust, it has to finish on a double. Back to ${n}.`);draw();shout('bust',canOut(S.left)?'r'+S.left:null);shake()};
-$('shotBack').onclick=()=>{if(fixing){const f=fixing;shut();return f(null)}shut();entry='';msg='';draw()};
+$('notDouble').onclick=async()=>{if(proofFor)return answer('bust');const n=claim;shut();await send('visit',{score:n},()=>`Bust, it has to finish on a double. Back to ${n}.`);draw();shout('bust',canOut(S.left)?'r'+S.left:null);shake()};
+$('shotBack').onclick=()=>{if(fixing){const f=fixing;shut();return f(null)}if(proofFor)return answer(null);shut();entry='';msg='';draw()};
 
 /* ---- auto-score: a camera that stays put and reads every visit ---- */
 let eye=null,liveStream=null,lock=null,wakeT=0;
@@ -254,7 +259,7 @@ async function seenBoard(b){
     if(peak&&!scored)await score(peak);if(peak)off=0;peak=null;scored=false;inBoard=null;if(!S.done){status('Board clear. Throw when you like.');drawLive()}return}
   if(scored)return drawLive();
   if(!peak||n>=peak.darts.length)peak=b;
-  drawLive();await judge(b,n===had&&b.change>2)}
+  drawLive();if(peak!==b)return;await judge(b,n===had&&b.change>2)}
 async function judge(b,odd){const n=b.darts.length+off,s=sumOf(b.darts),rest=S.left-s,check="I'm not certain about this one. Check it before you pull your darts.";
   if(rest===0&&b.dbl&&fewest(s)){if(b.sure)return score(b);status(`${s} checkout? ${check}`);return say('check')}
   if(rest<2){status(b.sure?'Bust. Pull your darts.':`Bust? ${check}`);return say(b.sure?'bust':'check')}
@@ -278,12 +283,15 @@ $('liveMiss').onclick=async()=>{off++;const b=inBoard?.darts.length?inBoard:peak
   if(b){drawLive();return judge(b)}
   if(off<3){drawLive();return status(`${off} off the board.`)}
   peak=inBoard=null;await score({darts:[],dbl:false});off=0;drawLive()};
+async function openFix(b,done){ // tap the darts right, on the picture, or on a drawn board when the camera is another device
+  marks=[...b.darts];auto=false;claim=0;zoomTo(null);const x=pixels($('still'));x.fillStyle='#170c0b';x.fillRect(0,0,PX,PX);
+  if(b.pixels)x.drawImage(photoOf(b),0,0);else{const i=new Image(),w=PX*412/424;i.src='data:image/svg+xml,'+encodeURIComponent(board([]).replace('<svg ',`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${w}" `));await i.decode().catch(()=>{});x.drawImage(i,(PX-w)/2,(PX-w)/2,w,w)}
+  $('cam').hidden=true;$('still').hidden=false;$('sweep').hidden=true;$('aimBtns').hidden=true;$('markBtns').hidden=false;$('frame').className='frame marking';$('shotHead').textContent='Fix this visit';
+  fixing=done;$('shot').showModal();paint()}
 $('liveFix').onclick=async()=>{let b=inBoard?.darts.length?inBoard:peak||inBoard;const back=scored||!peak&&lastIn&&left('undo')>0;
   if(back){b=lastIn;if(sending)return;sending=true;const ok=await send('undo',{},()=>'');sending=false;if(!ok)return status(msg);scored=false;lastIn=null;off=b.off||0;$('liveInfo').classList.remove('hit');drawLive();if(!b.pixels){status('Taken back. Throw when you like.');return}}
   if(!b)return;const held=!!inBoard?.darts.length;
-  marks=[...b.darts];auto=false;claim=0;zoomTo(null);const x=pixels($('still'));x.drawImage(photoOf(b),0,0);
-  $('cam').hidden=true;$('still').hidden=false;$('sweep').hidden=true;$('aimBtns').hidden=true;$('markBtns').hidden=false;$('frame').className='frame marking';$('shotHead').textContent='Fix this visit';
-  fixing=async m=>{if(!m&&!back)return;off=Math.min(off,3-(m||b.darts).length);await score({...b,darts:m||b.darts,dbl:(m||b.darts).some(isDouble)},!!m);if(!held){scored=false;peak=null;off=0;drawLive()}};$('shot').showModal();paint()};
+  openFix(b,async m=>{if(!m&&!back)return;off=Math.min(off,3-(m||b.darts).length);await score({...b,darts:m||b.darts,dbl:(m||b.darts).some(isDouble)},!!m);if(!held){scored=false;done={darts:[],at:0};peak=null;off=0;drawLive()}})};
 
 /* a second device as the camera: this one shows a code, then follows along */
 let linkedAt=0,pairT=0,pairUrl='';
@@ -457,7 +465,7 @@ $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"
 $('tile-day').onclick=()=>go(S?'play':'home');$('tile-past').onclick=()=>go(S?'days':'home');$('hGames').onclick=()=>go('games');$('hLocal').onclick=e=>{const b=e.target.closest('button');if(b)$('tile-'+b.dataset.k).click()};$('guest').onclick=()=>go('games');$('tile-comps').onclick=$('hComps').onclick=()=>{buzz(8);go('comps')};$('tile-lobby').onclick=$('hLobby').onclick=()=>{buzz(8);go(lobby.live()?'local':'lobby')};$('setBack').onclick=$('daysBack').onclick=$('lobBack').onclick=()=>{buzz(8);go('games')};$('refOn').onclick=()=>{setCalling(!calling());draw()};
 const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
 
-const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view,isPro:()=>proNow(),openPro:w=>openPro(w)});
+const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view,isPro:()=>proNow(),openPro:w=>openPro(w),api:call,site:SITE,openFix,photo});
 const proNow=()=>S?!!S.pro:store.get('oche-pro')==='1'&&store.get('daily-oche-been')==='1'; // offline, go by what the server last said
 const lobby=lobbies({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,local:()=>local,isPro:()=>proNow(),openPro:w=>openPro(w),toComp:c=>comps.open(c)});
 const comps=competitions({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,isPro:()=>proNow(),openPro:w=>openPro(w),lobby:()=>lobby});
@@ -481,7 +489,8 @@ async function wake(){
   if(left('next')===0||Date.now()-at>6e4){const d=S.date;await refresh();if(S.date!==d){msg='';entry=''}draw()}
   if(view==='table')boards();if(view==='home')fillHome()}
 setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
-{
+if(lensCode!==null){history.replaceState(null,'','/cam');booted=true;for(const k of ['boot','nav','start'])$(k).hidden=true;document.body.dataset.view='lens';beCamera({$,call,site:SITE}).start(lensCode)}
+else {
   const q=location.search,cam=new URLSearchParams(q).get('cam');
   if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;const day=new URLSearchParams(q).get('day');take(await call('state'+(day?'?past=1&date='+encodeURIComponent(day):'')));view='play';booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
   if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message;if(e.status===0){view='games';toast("You're offline. 501, Killer and Around the Clock still work.",5000);const t=setInterval(async()=>{if(S)return clearInterval(t);try{take(await call('state'));clearInterval(t);draw();fillHome();loadLeagues()}catch(x){if(x.status===401)clearInterval(t)}},15000)}}

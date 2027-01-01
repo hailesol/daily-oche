@@ -27,6 +27,7 @@ export function visit(left, level, r = Math.random) { // one turn at 501 or a ch
   }
   return { s: left - now, d: 3, m };
 }
+export const bullThrow = (level, r = Math.random) => [0, 0].map(() => Math.round(normal(r) * missBy(level) * 10) / 10); // one dart at the bull, to see who starts
 export function botMove(g, set, i, level, r = Math.random) {
   const p = g.players[i];
   if (g.kind === '501' || g.kind === 'ten') return visit(p.left, level, r);

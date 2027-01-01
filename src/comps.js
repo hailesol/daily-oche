@@ -72,7 +72,7 @@ const face = (f, me, now) => { // the invite as one player sees it
   if (!f.asked || f.how || f.playat === null && now - f.askedat > NOW_LASTS || f.playat && now - f.playat > 864e5) return { ask: null };
   return { ask: { mine: f.asked === me, at: f.playat, since: f.askedat, agreed: f.agreed } };
 };
-const LIST = `SELECT f.*, c.name AS comp_name, c.kind, c.start, c.legs, c.twice, pa.name AS an, pb.name AS bn, (SELECT MAX(round) FROM fixtures x WHERE x.comp = f.comp) AS last FROM fixtures f JOIN comps c ON c.code = f.comp LEFT JOIN players pa ON pa.id = f.a LEFT JOIN players pb ON pb.id = f.b`;
+const LIST = `SELECT f.*, c.name AS comp_name, c.kind, c.start, c.legs, c.twice, c.verify, pa.name AS an, pb.name AS bn, (SELECT MAX(round) FROM fixtures x WHERE x.comp = f.comp) AS last FROM fixtures f JOIN comps c ON c.code = f.comp LEFT JOIN players pa ON pa.id = f.a LEFT JOIN players pb ON pb.id = f.b`;
 const show = (f, me, now) => ({ id: f.id, round: f.round, last: f.last, slot: f.slot, a: f.a, b: f.b, an: f.a ? f.an ?? 'Left' : null, bn: f.b ? f.bn ?? 'Left' : null, winner: f.winner, la: f.la, lb: f.lb, how: f.how, comp: f.comp, compName: f.comp_name, kind: f.kind, ...(f.a === me || f.b === me ? { me: true, vs: f.a === me ? f.bn : f.an, waiting: !!f.lobby, ...face(f, me, now) } : {}) });
 
 export async function compRoute(route, { env, p, pro, body, url, now, spell, clean, rude, Fail, guard, lobby }) {
@@ -88,14 +88,14 @@ export async function compRoute(route, { env, p, pro, body, url, now, spell, cle
     case 'GET comp': {
       const C = await get(code); if (!C || !(await env.DB.prepare('SELECT 1 FROM entrants WHERE comp = ? AND player = ?').bind(code, p.id).first())) throw new Fail(404, "You're not in that competition, or it has gone.");
       const E = (await env.DB.prepare('SELECT e.player AS id, e.gone, p.name FROM entrants e LEFT JOIN players p ON p.id = e.player WHERE e.comp = ? ORDER BY p.name').bind(code).all()).results.map(e => ({ ...e, name: e.name ?? 'Left' })), F = (await env.DB.prepare(`${LIST} WHERE f.comp = ? ORDER BY f.round, f.slot`).bind(code).all()).results, name = new Map(E.map(e => [e.id, e.name]));
-      return { code, name: C.name, kind: C.kind, start: C.start, legs: C.legs, twice: !!C.twice, state: C.state, own: C.owner === p.id, me: p.id, champ: C.winner ? name.get(C.winner) ?? 'Left' : null, won: C.winner === p.id, players: E,
+      return { code, name: C.name, kind: C.kind, start: C.start, legs: C.legs, twice: !!C.twice, verify: !!C.verify, state: C.state, own: C.owner === p.id, me: p.id, champ: C.winner ? name.get(C.winner) ?? 'Left' : null, won: C.winner === p.id, players: E,
         fixtures: F.map(f => show(f, p.id, now)), table: C.kind === 'league' && C.state !== 'open' ? table(E.map(e => e.id), F).map(r => ({ ...r, name: name.get(r.id), gone: !!E.find(e => e.id === r.id)?.gone })) : null };
     }
     case 'POST comp/new': {
       pro(); const kind = body.kind === 'cup' ? 'cup' : 'league', name = clean(body.name, 24), start = [301, 501, 701].includes(body.start) ? body.start : 501, legs = [1, 2, 3, 4, 5].includes(body.legs) ? body.legs : 2;
       if (name.length < 2) throw new Fail(400, 'Give it a name of 2 to 24 characters.'); if (rude.hasMatch(name)) throw new Fail(400, 'Pick a cleaner name.');
       if ((await env.DB.prepare("SELECT COUNT(*) n FROM comps WHERE owner = ? AND state != 'done'").bind(p.id).first()).n >= 20) throw new Fail(400, 'You have 20 under way. Finish or delete one first.');
-      const c = spell(7); await env.DB.batch([env.DB.prepare('INSERT INTO comps (code, kind, name, owner, start, legs, twice, created) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').bind(c, kind, name, p.id, start, legs, kind === 'league' && body.twice === true ? 1 : 0, now), env.DB.prepare('INSERT INTO entrants (comp, player) VALUES (?, ?)').bind(c, p.id)]); return { code: c };
+      const c = spell(7); await env.DB.batch([env.DB.prepare('INSERT INTO comps (code, kind, name, owner, start, legs, twice, created, verify) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').bind(c, kind, name, p.id, start, legs, kind === 'league' && body.twice === true ? 1 : 0, now, body.verify === true ? 1 : 0), env.DB.prepare('INSERT INTO entrants (comp, player) VALUES (?, ?)').bind(c, p.id)]); return { code: c };
     }
     case 'POST comp/join': {
       pro(); const missed = await guard(), C = await get(code); if (!C) { await missed(); throw new Fail(404, 'No league or knockout has that code.'); }
@@ -116,7 +116,7 @@ export async function compRoute(route, { env, p, pro, body, url, now, spell, cle
     case 'POST comp/answer': { const f = await fixture(); if (!f.asked || f.asked === p.id) throw new Fail(409, "There's no invite to answer."); await env.DB.prepare('UPDATE fixtures SET agreed = ? WHERE id = ? AND asked = ? AND how IS NULL').bind(body.yes === true ? 1 : -1, f.id, f.asked).run(); return { code: f.comp }; }
     case 'POST comp/play': { // into the room for this match, opening it if nobody has yet
       pro(); const f = await fixture(), me = { id: p.id, name: p.name, pro: true }; let got = f.lobby ? await lobby(f.lobby).enter(me) : null, c = f.lobby;
-      for (let i = 0; !got && i < 5; i++) { c = spell(6); got = await lobby(c).open(c, me, { id: f.id, comp: f.comp, title: f.comp_name, kind: f.kind, a: f.a, b: f.b, start: f.start, first: f.legs, other: f.a === p.id ? f.bn : f.an }); }
+      for (let i = 0; !got && i < 5; i++) { c = spell(6); got = await lobby(c).open(c, me, { id: f.id, comp: f.comp, title: f.comp_name, kind: f.kind, a: f.a, b: f.b, start: f.start, first: f.legs, verify: !!f.verify, other: f.a === p.id ? f.bn : f.an }); }
       if (!got?.ticket) throw new Fail(503, 'Try again in a moment.');
       await env.DB.prepare('UPDATE fixtures SET lobby = ?1, agreed = CASE WHEN asked IS NOT NULL AND asked != ?2 THEN 1 ELSE agreed END, askedat = CASE WHEN asked IS NULL OR playat IS NULL THEN ?3 ELSE askedat END, asked = COALESCE(asked, ?2) WHERE id = ?4 AND how IS NULL').bind(c, p.id, now, f.id).run(); return { code: c, ...got };
     }
