@@ -29,6 +29,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS outs (player TEXT NOT NULL, date TEXT NOT NULL, leg INTEGER NOT NULL, marks TEXT NOT NULL, auto INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (player, date, leg))`,
   `CREATE TABLE IF NOT EXISTS passes (txn TEXT PRIMARY KEY, player TEXT NOT NULL, kind TEXT NOT NULL, refunded INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL)`, // who has Pro, one row per purchase
   `CREATE INDEX IF NOT EXISTS passes_player ON passes (player)`,
+  `CREATE TABLE IF NOT EXISTS online (player TEXT NOT NULL, date TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (player, date))`, // legs played in lobbies each day, for the free limit
   `CREATE TABLE IF NOT EXISTS reports (player TEXT NOT NULL, about TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (player, about))`,
   `CREATE INDEX IF NOT EXISTS games_board ON games (date, cleared DESC, darts)`,
   `CREATE TABLE IF NOT EXISTS leagues (code TEXT PRIMARY KEY, name TEXT NOT NULL, owner TEXT NOT NULL, created INTEGER NOT NULL)`,
@@ -186,7 +187,7 @@ async function state(env, meta, p, now, asked, past = false) {
     if (m.n) would = { rank: (m.b || 0) + 1, of: m.n + 1, live: !!row && !row.began };
   }
   return {
-    name: p.name, secure: !!p.secure, pro: !!p.pro, free, past, would, today: dateAt(now), date, day: dayNo(meta, date),
+    name: p.name, secure: !!p.secure, pro: !!p.pro, free, online: p.pro ? null : Math.max(0, 3 - ((await env.DB.prepare('SELECT n FROM online WHERE player = ? AND date = ?').bind(p.id, dateAt(now)).first())?.n ?? 0)), past, would, today: dateAt(now), date, day: dayNo(meta, date),
     legs: t.legs, // later starting numbers are not sent until they are reached
     left: t.legs.at(-1).left, thrown: t.thrown, cleared: t.cleared, visits: visits.length, photos, done: t.done,
     undo: row?.fix && !row.done ? Math.max(0, row.last + FIX - now) : 0,
@@ -371,7 +372,7 @@ async function api(req, env, url) {
       const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
       if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
       const q = s => env.DB.prepare(s).bind(p.id);
-      await env.DB.batch([...['passes', 'reports', 'outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
+      await env.DB.batch([...['passes', 'online', 'reports', 'outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
         q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
       return { cookie: cookie('', 0) };
     }
@@ -428,12 +429,12 @@ async function api(req, env, url) {
       const p = await who(req, env), day = dateAt(now), k = 'lobby:' + p.id, had = await env.DB.prepare('SELECT date, n FROM signups WHERE who = ?').bind(k).first();
       if (had?.date === day && had.n >= 40) throw new Fail(429, "That's enough lobbies for today.");
       await env.DB.prepare('INSERT INTO signups VALUES (?1, ?2, 1) ON CONFLICT (who) DO UPDATE SET n = CASE WHEN date = ?2 THEN n + 1 ELSE 1 END, date = ?2').bind(k, day).run();
-      for (let i = 0; i < 5; i++) { const c = spell(6), got = await env.LOBBY.get(env.LOBBY.idFromName(c)).open(c, { id: p.id, name: p.name }); if (got) return { code: c, ...got }; }
+      for (let i = 0; i < 5; i++) { const c = spell(6), got = await env.LOBBY.get(env.LOBBY.idFromName(c)).open(c, { id: p.id, name: p.name, pro: !!p.pro }); if (got) return { code: c, ...got }; }
       throw new Fail(503, 'Try again in a moment.');
     }
     case 'POST lobby/join': {
       const p = await who(req, env), c = tidy(body.code), missed = await guard(env, meta, req, 'lobby', now);
-      const got = /^[A-Z0-9]{6}$/.test(c) ? await env.LOBBY.get(env.LOBBY.idFromName(c)).enter({ id: p.id, name: p.name }) : null;
+      const got = /^[A-Z0-9]{6}$/.test(c) ? await env.LOBBY.get(env.LOBBY.idFromName(c)).enter({ id: p.id, name: p.name, pro: !!p.pro }) : null;
       if (!got) { await missed(); throw new Fail(404, 'No lobby has that code. It may have closed.'); }
       if (got.full) throw new Fail(409, 'That lobby is full.');
       return { code: c, ...got };
@@ -468,7 +469,7 @@ async function api(req, env, url) {
 // Nightly: clears expired security records, whether or not anyone is playing.
 async function tidyUp(env, now) {
   await setup(env); const q = (s, ...v) => env.DB.prepare(s).bind(...v);
-  await env.DB.batch([q('DELETE FROM signups WHERE date < ?', dateAt(now)), q('DELETE FROM tries WHERE slot < ?', Math.floor(now / 9e5) - 1),
+  await env.DB.batch([q('DELETE FROM signups WHERE date < ?', dateAt(now)), q('DELETE FROM online WHERE date < ?', dateAt(now)), q('DELETE FROM tries WHERE slot < ?', Math.floor(now / 9e5) - 1),
     q('DELETE FROM pairs WHERE expires < ?', now), q('DELETE FROM cameras WHERE expires < ?', now), q('DELETE FROM sessions WHERE expires < ?', now)]);
 }
 

@@ -2,31 +2,33 @@
 import { DurableObject } from 'cloudflare:workers';
 import { fewest } from '../public/rules.js';
 import { GAMES, IMPOSSIBLE, replay, numbers, tenNumbers } from '../public/games.js';
-import { LEVELS, botMove } from '../public/bot.js';
+import { TOP, botName, botMove } from '../public/bot.js';
 
-const MAX = 6, STALE = 32_000, IDLE = 6 * 3600_000, TICKET = 60_000, LEGS = 30;
+const MAX = 6, STALE = 32_000, IDLE = 6 * 3600_000, TICKET = 60_000, FREE_LEGS = 3;
 const whole = (v, lo, hi) => Number.isInteger(v) && v >= lo && v <= hi;
 const id = () => [...crypto.getRandomValues(new Uint8Array(5))].map(x => x.toString(16).padStart(2, '0')).join('');
-class No extends Error {}
+class No extends Error { constructor(why, pro) { super(why); this.pro = pro; } } // pro: what would get past it is going Pro
+const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/London', year: 'numeric', month: '2-digit', day: '2-digit' }).format(Date.now());
+const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 export class Lobby extends DurableObject {
   constructor(ctx, env) {
     super(ctx, env); this.pace = new Map();
-    ctx.blockConcurrencyWhile(async () => { this.L = await ctx.storage.get('lobby') ?? null; });
+    ctx.blockConcurrencyWhile(async () => { this.L = await ctx.storage.get('lobby') ?? null; if (this.L) this.L.mode ??= 'one'; });
     ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair('ping', 'pong'));
   }
 
   /* ---- getting in: the main server has already checked who this is ---- */
   async open(code, p) {
     if (this.L) return null;
-    this.L = { code, host: null, members: [], list: [{ kind: '501', legs: 3, start: 501 }], ten: false, phase: 'room', at: Date.now() };
+    this.L = { code, host: null, members: [], list: [{ kind: '501', legs: 1, start: 501 }], mode: 'one', phase: 'room', at: Date.now() };
     return this.enter(p);
   }
   async enter(p) {
     const L = this.L; if (!L) return null;
     let m = L.members.find(x => x.key === p.id);
     if (!m) { if (L.members.length >= MAX) return { full: true }; m = { id: id(), key: p.id, name: p.name }; L.members.push(m); }
-    m.name = L.members.some(x => x !== m && x.name === p.name) ? p.name + ' 2' : p.name; m.left = false; L.host ??= m.id;
+    m.name = L.members.some(x => x !== m && x.name === p.name) ? p.name + ' 2' : p.name; m.left = false; m.pro = !!p.pro; await this.count(m); L.host ??= m.id;
     const ticket = id() + id() + id(); await this.ctx.storage.put('t:' + ticket, { m: m.id, until: Date.now() + TICKET }); await this.save(); return { ticket };
   }
   async fetch(req) {
@@ -34,6 +36,12 @@ export class Lobby extends DurableObject {
     if (!this.L || !pass || pass.until < Date.now() || !this.L.members.some(m => m.id === pass.m)) return new Response('No entry', { status: 403 });
     const [mine, theirs] = Object.values(new WebSocketPair()); this.ctx.acceptWebSocket(theirs); theirs.serializeAttachment({ m: pass.m, at: Date.now() });
     await this.save(); return new Response(null, { status: 101, webSocket: mine });
+  }
+
+  /* ---- free players get three online legs a day. A leg counts once it starts, and only when there's another person in it ---- */
+  async count(m) { if (m.key) m.legs = m.pro ? null : Math.max(0, FREE_LEGS - ((await this.env.DB.prepare('SELECT n FROM online WHERE player = ? AND date = ?').bind(m.key, today()).first())?.n ?? 0)); }
+  async use(m) { // takes one, or says there are none left
+    const r = await this.env.DB.prepare('INSERT INTO online VALUES (?1, ?2, 1) ON CONFLICT (player, date) DO UPDATE SET n = n + 1 WHERE n < ?3').bind(m.key, today(), FREE_LEGS).run(); await this.count(m); return r.meta.changes > 0;
   }
 
   /* ---- who's here ---- */
@@ -44,7 +52,7 @@ export class Lobby extends DurableObject {
   async save(skip) {
     const L = this.L; if (!L) return; L.at = Date.now(); const here = this.here(skip), boss = this.boss(here);
     this.plan(here); await this.ctx.storage.put('lobby', L); await this.wake();
-    const { set, thrown, members, botAt, match, ...rest } = L, view = { ...rest, boss, set, thrown, legs: match?.legs?.map(x => ({ kind: x.kind, start: x.start })), ids: match?.ids, order: match?.order, members: members.map(m => ({ id: m.id, name: m.name, level: m.level, here: m.level !== undefined || here.has(m.id), points: m.points ?? 0, playing: !!match?.ids.includes(m.id), gone: !!m.gone })) };
+    const { set, thrown, members, botAt, match, ...rest } = L, view = { ...rest, boss, set, thrown, legs: match?.legs?.map(x => ({ kind: x.kind, start: x.start })), ids: match?.ids, order: match?.order, members: members.map(m => ({ id: m.id, name: m.name, level: m.level, pro: m.pro, free: m.legs, here: m.level !== undefined || here.has(m.id), points: m.points ?? 0, playing: !!match?.ids.includes(m.id), gone: !!m.gone })) };
     for (const w of this.ctx.getWebSockets()) if (w !== skip && w.readyState === 1) try { w.send(JSON.stringify({ t: 'lobby', me: w.deserializeAttachment().m, lobby: view })); } catch {}
   }
 
@@ -56,27 +64,32 @@ export class Lobby extends DurableObject {
     try {
       const a = JSON.parse(raw); if (!this.L || !this.L.members.some(m => m.id === me)) throw new No('This lobby has closed.');
       if (await this.act(me, a, this.boss(this.here()) === me) !== false) await this.save();
-    } catch (e) { if (!(e instanceof No) && !(e instanceof SyntaxError)) console.error(e); try { ws.send(JSON.stringify({ t: 'no', why: e instanceof No ? e.message : 'That didn\'t work. Try again.' })); } catch {} }
+    } catch (e) { if (!(e instanceof No) && !(e instanceof SyntaxError)) console.error(e); try { ws.send(JSON.stringify({ t: 'no', why: e instanceof No ? e.message : 'That didn\'t work. Try again.', pro: e.pro })); } catch {} }
   }
   async act(me, a, boss) {
     const L = this.L, room = () => { if (!boss) throw new No('Only the host can do that.'); if (L.phase !== 'room') throw new No('Finish this match first.'); };
     switch (a.t) {
-      case 'ten': room(); L.ten = a.on === true; return;
+      case 'mode': { room(); if (!['one', 'list', 'ten'].includes(a.mode)) return false;
+        if (a.mode !== 'one' && !this.pro(me)) throw new No(a.mode === 'ten' ? 'Random ten comes with Pro.' : 'Playlists come with Pro.', true);
+        L.mode = a.mode; if (a.mode === 'one') L.list = [L.list[0] ?? { kind: '501', legs: 1, start: 501 }]; return; }
       case 'list': { // the playlist: 501, Killer and Around the Clock, with how many legs of each
-        room(); if (!Array.isArray(a.list) || a.list.length > 8) throw new No('Eight rows at most.');
+        room(); if (!Array.isArray(a.list) || a.list.length > 12) throw new No('Twelve rows at most.'); if (L.mode === 'ten' || L.mode === 'one' && a.list.length !== 1) return false;
         L.list = a.list.map(x => { if (!['501', 'killer', 'clock'].includes(x?.kind) || !whole(x.legs, 1, 9)) throw new No("That can't go in a playlist.");
           return { kind: x.kind, legs: x.legs, ...(x.kind === '501' ? { start: [301, 501, 701].includes(x.start) ? x.start : 501 } : x.kind === 'killer' ? { lives: [3, 5].includes(x.lives) ? x.lives : 3 } : { jump: x.jump === true }) }; });
-        if (L.list.reduce((n, x) => n + x.legs, 0) > LEGS) throw new No(`${LEGS} legs at most.`); return;
+        return;
       }
-      case 'bot': { room(); if (!whole(a.level, 0, LEVELS.length - 1)) return false; let m = L.members.find(x => x.id === a.id && x.level !== undefined);
+      case 'bot': { room(); if (!whole(a.level, 1, TOP)) return false; let m = L.members.find(x => x.id === a.id && x.level !== undefined);
         if (!m) { if (L.members.length >= MAX) throw new No(`${MAX} players at most.`); m = { id: id() }; L.members.push(m); }
-        m.level = a.level; const base = LEVELS[a.level].name, used = L.members.filter(x => x !== m).map(x => x.name); let n = 1; while (used.includes(n > 1 ? `${base} ${n}` : base)) n++; m.name = n > 1 ? `${base} ${n}` : base; return; }
+        m.level = a.level; const base = botName(a.level), used = L.members.filter(x => x !== m).map(x => x.name); let n = 1; while (used.includes(n > 1 ? `${base} ${n}` : base)) n++; m.name = n > 1 ? `${base} ${n}` : base; return; }
       case 'kick': { if (!boss || a.id === me) throw new No('Only the host can do that.'); return this.drop(a.id, true); }
       case 'leave': return this.drop(me, false);
       case 'start': { room(); const here = this.here(), ids = L.members.filter(m => m.level !== undefined || here.has(m.id)).map(m => m.id);
-        if (ids.length < 2) throw new No('You need someone to play. Invite a mate or add the computer.'); if (!L.ten && !L.list.length) throw new No('Add a game first.');
+        if (ids.length < 2) throw new No('You need someone to play. Invite a mate or add the computer.'); if (L.mode !== 'ten' && !L.list.length) throw new No('Add a game first.');
+        if (L.mode !== 'one' && !this.pro(me)) throw new No(L.mode === 'ten' ? 'Random ten comes with Pro.' : 'Playlists come with Pro.', true);
+        const people = L.members.filter(m => m.key && ids.includes(m.id)), need = L.mode === 'ten' ? 1 : L.list.reduce((n, x) => n + x.legs, 0);
+        if (people.length > 1) for (const m of people) { await this.count(m); if (m.legs !== null && m.legs < need) throw new No(m.id === me ? `You have ${plural(m.legs, 'free online leg')} left today, and this is ${need}.` : `${m.name} has ${plural(m.legs, 'free online leg')} left today, and this is ${need}. Play fewer legs, or they can go Pro.`, m.id === me); }
         for (const m of L.members) { m.points = 0; m.gone = false; }
-        L.match = { ids, legs: L.ten ? [{ kind: 'ten' }] : L.list.flatMap(({ legs, ...x }) => Array(legs).fill(x)) }; L.leg = 0; L.results = []; return this.deal(); }
+        L.match = { ids, legs: L.mode === 'ten' ? [{ kind: 'ten' }] : L.list.flatMap(({ legs, ...x }) => Array(legs).fill(x)) }; L.leg = 0; L.results = []; return this.deal(); }
       case 'next': if (L.phase !== 'between') return false; L.leg++; return this.deal();
       case 'decider': { if (!boss || L.phase !== 'over' || !L.level) return false; L.match.only = L.level; L.match.legs.push({ kind: '501', start: 301, decider: true }); L.leg++; L.level = null; return this.deal(); }
       case 'room': if (L.phase === 'room') return false; if (!boss) throw new No('Only the host can do that.'); return this.toRoom();
@@ -98,8 +111,11 @@ export class Lobby extends DurableObject {
   }
 
   /* ---- playing ---- */
-  deal() { // sets up the next leg, with the throw moving round each time
+  pro(who) { return !!this.L.members.find(m => m.id === who)?.pro; }
+  async deal() { // sets up the next leg, with the throw moving round each time
     const L = this.L, M = L.match, x = M.legs[L.leg], on = M.ids.filter(i => !L.members.find(m => m.id === i)?.gone && (!M.only || M.only.includes(i)));
+    const people = on.map(i => L.members.find(m => m.id === i)).filter(m => m.key);
+    if (!x.decider && people.length > 1) for (const m of people) if (!m.pro && !await this.use(m)) { m.gone = true; on.splice(on.indexOf(m.id), 1); } // used their last one in another lobby meanwhile
     if (on.length < 2) return this.end();
     const k = L.leg % on.length; M.order = [...on.slice(k), ...on.slice(0, k)]; const names = M.order.map(i => L.members.find(m => m.id === i).name);
     L.set = { ...x, players: names, legs: 1, ...(x.kind === 'killer' ? { numbers: numbers(names.length) } : x.kind === 'ten' ? { targets: tenNumbers() } : {}) }; L.thrown = []; L.phase = 'play';
@@ -131,7 +147,7 @@ export class Lobby extends DurableObject {
   }
   end() {
     const L = this.L, in_ = L.members.filter(m => L.match.ids.includes(m.id) && !m.gone); L.phase = 'over'; L.botAt = null;
-    const top = Math.max(...in_.map(m => m.points)), best = in_.filter(m => m.points === top).map(m => m.id); L.champs = best; L.level = best.length > 1 && !L.ten ? best : null; // level at the top: a decider can settle it
+    const top = Math.max(...in_.map(m => m.points)), best = in_.filter(m => m.points === top).map(m => m.id); L.champs = best; L.level = best.length > 1 && L.mode !== 'ten' ? best : null; // level at the top: a decider can settle it
   }
   undo(me) { // the last thing you threw, along with any computer turns since
     const L = this.L; if (!['play', 'between', 'over'].includes(L.phase) || !L.thrown?.length || L.undoable !== me) throw new No('Only the last player to throw can undo.');
@@ -161,7 +177,7 @@ export class Lobby extends DurableObject {
       if (now < L.botAt - 50) return void await this.wake();
       const g = replay(L.set, L.thrown), lv = this.level(g.turn); if (lv !== undefined) { L.thrown.push(botMove(g, L.set, g.turn, lv)); this.check(); } return void await this.save();
     }
-    if (now - L.at >= IDLE - 1000) { for (const w of this.ctx.getWebSockets()) try { w.send('{"t":"bye"}'); w.close(1000, 'closed'); } catch {} this.L = null; await this.ctx.storage.deleteAll(); return; } // nothing for six hours: the room and its scores go
+    if (now - L.at >= IDLE - 1000) { for (const w of this.ctx.getWebSockets()) try { w.send('{"t":"bye"}'); w.close(1000, 'closed'); } catch {} this.L = null; await this.ctx.storage.deleteAll(); return; } // nobody has played for a good while: the room and its scores go
     await this.wake();
   }
   async webSocketClose(ws) { try { ws.close(1000); } catch {} if (this.L && ws.deserializeAttachment()?.m) await this.save(ws); }

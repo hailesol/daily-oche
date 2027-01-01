@@ -2,42 +2,56 @@
 // The same screens show a live lobby game: there the room decides what happens and this only draws it (see lobby.js).
 import { finish, fewest } from './rules.js';
 import { GAMES, IMPOSSIBLE, replay, throwers, numbers, tenNumbers } from './games.js';
-import { LEVELS, botMove } from './bot.js';
+import { TOP, USUAL, botName, average, botMove } from './bot.js';
 import { call, hush, calling, setCalling } from './ref.js';
 
-export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view }) {
+export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view, isPro, openPro }) {
   let set = null, thrown = [], g = null, entry = '', note = '', plan = null, lock = null, botT = 0, net = null; // net: the live lobby this game belongs to
   const isBot = i => set.bots?.[i] !== undefined && set.bots[i] !== null, mineNow = () => net ? net.me >= 0 && (set.kind === 'ten' ? !g.players[net.me].done && !g.players[net.me].out : g.turn === net.me) : !isBot(g.turn), shown = () => set.kind === 'ten' && net && net.me >= 0 ? net.me : g.turn;
   const LINE = ['501', 'ten']; // the two that use the keypad
   const read = (k, or) => { try { return JSON.parse(store.get(k)) ?? or; } catch { return or; } };
-  const keep = () => net || store.set('oche-game-' + set.kind, g.winner === null && thrown.length ? JSON.stringify({ set, thrown }) : 'null');
-  const saved = kind => { const s = read('oche-game-' + kind, null); try { return s && replay(s.set, s.thrown).winner === null ? s : null; } catch { return null; } };
+  /* ---- games under way. With Pro every one is kept until it's finished. Without it, leaving a game ends it, though a page that reloads itself carries on ---- */
+  let gameId = null;
+  const kept = () => read('oche-games', []).filter(x => x?.set && x.thrown), put = l => store.set('oche-games', JSON.stringify(l));
+  function keep() {
+    if (net) return; const going = g.winner === null && thrown.length, me = { id: gameId, set, thrown, at: Date.now() };
+    store.set('oche-now', going ? JSON.stringify(me) : 'null'); if (isPro()) put([...(going ? [me] : []), ...kept().filter(x => x.id !== gameId)]); else if (!going) put(kept().filter(x => x.id !== gameId));
+  }
+  const current = () => isPro() ? kept().map(x => { try { const q = replay(x.set, x.thrown); return q.winner === null ? { ...x, g: q } : null; } catch { return null; } }).filter(Boolean) : [];
+  const forget = id => put(kept().filter(x => x.id !== id));
+  function resume(x) { if (x.set.bots && !x.set.v) { x.set.bots = x.set.bots.map(b => b === null ? null : [2, 5, 7, 9][b] ?? USUAL); x.set.v = 2; } start(x.set, x.thrown, x.id); }
+  function recover() { const x = read('oche-now', null); if (!x?.set || Date.now() - x.at > 432e5) return false; try { if (replay(x.set, x.thrown).winner !== null) return false; } catch { return false; } resume(x); return true; }
   const best = () => read('oche-best', {});
   const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`, and = l => l.length > 2 ? plural(l.length, 'player') : l.join(' v ');
 
   /* ---- the menu ---- */
   function hub() {
-    for (const k of Object.keys(GAMES)) {
-      const s = saved(k), b = best()[k], t = $('tile-' + k);
-      t.querySelector('small').textContent = s ? `Carry on: ${and(s.set.players)}` : b ? `Your best alone: ${b} darts` : GAMES[k].say;
-      t.classList.toggle('on', !!s);
-    }
+    for (const k of Object.keys(GAMES)) { const b = best()[k]; $('tile-' + k).querySelector('small').textContent = b ? `Your best alone: ${b} darts` : GAMES[k].say; }
+    $('tile-ten').classList.toggle('locked', !isPro());
+  }
+  function say(x) { // one line on how a kept game stands
+    const q = x.g, p = q.players[q.turn], k = x.set.kind, who = `${p.name} to throw`;
+    return k === '501' ? `${q.players.map(z => z.left).join(' v ')}. ${who}` : k === 'ten' ? `Leg ${Math.min(10, p.each.length + 1)} of 10. ${who}` : k === 'clock' ? `${p.name} needs ${p.at === 21 ? 'the bull' : p.at}` : `${plural(q.players.filter(z => !z.out).length, 'player')} left. ${who}`;
   }
   async function open(kind) {
-    const s = saved(kind);
-    if (s) { if (await ask(`Carry on with ${and(s.set.players)}?`, 'Carry on', 'New game')) return start(s.set, s.thrown); }
-    const last = read('oche-line', []), n = GAMES[kind].min, line = last.length >= n ? last.slice(0, GAMES[kind].max) : [{ name: myName() || 'Player 1' }, { level: 1 }];
+    if (kind === 'ten' && !isPro()) return openPro('Random ten comes with Pro.');
+    const last = read('oche-line2', []), n = GAMES[kind].min, line = last.length >= n ? last.slice(0, GAMES[kind].max) : [{ name: myName() || 'Player 1' }, { level: USUAL }];
     plan = { kind, start: 501, legs: 1, lives: 3, jump: false, ...read('oche-set-' + kind, {}), players: line, numbers: numbers(8) }; nameBots();
     go('setup');
   }
 
   /* ---- setting one up ---- */
+  function slider(level, n, moved, done) { // how good the computer is
+    const box = el('div', '', 'skill'), f = el('input'), t = el('p'), show = () => { t.replaceChildren(el('b', `Level ${f.value}`), ` about ${average(+f.value)} a visit`); f.style.setProperty('--p', (f.value - 1) / (TOP - 1)); f.setAttribute('aria-valuetext', `Level ${f.value}, about ${average(+f.value)} a visit`); };
+    f.type = 'range'; f.min = 1; f.max = TOP; f.step = 1; f.value = level; f.setAttribute('aria-label', `How good ${n} is`); let was = +level;
+    f.oninput = () => { if (+f.value !== was) { was = +f.value; buzz(8); } show(); moved?.(+f.value); }; f.onchange = () => done?.(+f.value); show(); box.append(t, f); return box;
+  }
   const choice = (label, key, options) => {
     const box = el('div', '', 'pick'), row = el('div'); box.append(el('p', label), row); row.setAttribute('role', 'group'); row.setAttribute('aria-label', label);
     for (const [v, t] of options) { const b = el('button', t); b.type = 'button'; b.setAttribute('aria-pressed', plan[key] === v); b.onclick = () => { plan[key] = v; buzz(8); drawSetup(); }; row.append(b); }
     return box;
   };
-  function nameBots() { const used = []; for (const p of plan.players) if (p.level !== undefined) { const b = LEVELS[p.level].name; let n = 1; while (used.includes(n > 1 ? `${b} ${n}` : b)) n++; p.name = n > 1 ? `${b} ${n}` : b; used.push(p.name); } }
+  function nameBots() { const used = []; for (const p of plan.players) if (p.level !== undefined) { const b = botName(p.level); let n = 1; while (used.includes(n > 1 ? `${b} ${n}` : b)) n++; p.name = n > 1 ? `${b} ${n}` : b; used.push(p.name); } }
   function drawSetup() {
     if (!plan) return go('games');
     const G = GAMES[plan.kind]; $('setName').textContent = G.name; $('setSay').textContent = G.say;
@@ -45,7 +59,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
       const n = pl.name, li = el('li'), bot = pl.level !== undefined, f = el(bot ? 'span' : 'input', bot ? n : ''); if (!bot) f.value = n; else f.className = 'botname'; f.maxLength = 14; f.setAttribute('aria-label', `Player ${i + 1}`); f.autocomplete = 'off'; f.enterKeyHint = 'done';
       if (!bot) { f.oninput = () => pl.name = f.value; f.onfocus = () => f.select(); f.onkeydown = e => { if (e.key === 'Enter') f.blur(); }; }
       li.append(el('b', i + 1), f);
-      if (bot) { const s = el('button', LEVELS[pl.level].label, 'lvl'); s.type = 'button'; s.setAttribute('aria-label', `${n} is set to ${LEVELS[pl.level].label}. Change it.`); s.onclick = () => { pl.level = (pl.level + 1) % LEVELS.length; nameBots(); buzz(8); drawSetup(); }; li.append(s); }
+      if (bot) { li.className = 'bot'; li.append(slider(pl.level, n, v => { pl.level = v; nameBots(); f.textContent = pl.name; }, () => drawSetup())); }
       if (plan.kind === 'killer') { const d = el('button', 'D' + plan.numbers[i], 'num'); d.type = 'button'; d.setAttribute('aria-label', `${n} has double ${plan.numbers[i]}. Change it.`); d.onclick = () => { const free = numbers(20).find(x => !plan.numbers.slice(0, plan.players.length).includes(x)); plan.numbers[i] = free; buzz(8); drawSetup(); }; li.append(d); }
       if (plan.players.length > G.min) { const x = el('button', '', 'off'); x.type = 'button'; x.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>'; x.setAttribute('aria-label', `Remove ${n}`); x.onclick = () => { plan.players.splice(i, 1); plan.numbers.push(...plan.numbers.splice(i, 1)); buzz(8); drawSetup(); }; li.append(x); }
       return li;
@@ -60,20 +74,25 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     $('setNote').textContent = { 501: 'Key in your three-dart total after each visit. The referee does the rest.', ten: 'Ten new starting numbers, easy to hard, the same for everyone playing. Take turns, a visit each.', killer: 'Tap a double to swap it. Hit your own double once you are a killer and you lose a life.', clock: plan.jump ? 'A double moves you on two numbers, a treble three.' : 'Any part of the number counts.' }[plan.kind];
   }
   $('setAdd').onclick = () => { plan.players.push({ name: 'Player ' + (plan.players.length + 1) }); buzz(8); drawSetup(); };
-  $('setBot').onclick = () => { plan.players.push({ level: 1 }); nameBots(); buzz(8); drawSetup(); };
+  $('setBot').onclick = () => { plan.players.push({ level: USUAL }); nameBots(); buzz(8); drawSetup(); };
   $('setForm').onsubmit = e => {
     e.preventDefault(); const names = plan.players.map((p, i) => p.name.trim() || 'Player ' + (i + 1)), bots = plan.players.map(p => p.level ?? null);
     if (bots.every(b => b !== null)) return toast('Add at least one person.');
     if (new Set(names.map(n => n.toLowerCase())).size < names.length) return toast('Give everyone a different name.');
-    store.set('oche-line', JSON.stringify(plan.players.map((p, i) => p.level !== undefined ? { level: p.level } : { name: names[i] }))); const { start: s, legs, lives, jump, kind } = plan; store.set('oche-set-' + kind, JSON.stringify({ start: s, legs, lives, jump }));
-    start({ kind, players: names, bots, ...(kind === 'ten' ? { targets: tenNumbers() } : {}), start: s, legs, lives, jump, numbers: plan.numbers.slice(0, names.length) }, []);
+    store.set('oche-line2', JSON.stringify(plan.players.map((p, i) => p.level !== undefined ? { level: p.level } : { name: names[i] }))); const { start: s, legs, lives, jump, kind } = plan; store.set('oche-set-' + kind, JSON.stringify({ start: s, legs, lives, jump }));
+    start({ v: 2, kind, players: names, bots, ...(kind === 'ten' ? { targets: tenNumbers() } : {}), start: s, legs, lives, jump, numbers: plan.numbers.slice(0, names.length) }, []);
   };
 
   /* ---- playing ---- */
   async function awake() { try { lock = await navigator.wakeLock?.request('screen'); } catch {} }
   document.addEventListener('visibilitychange', () => { if (!document.hidden && view() === 'local') awake(); });
-  function start(s, t) { net = null; clearTimeout(botT); set = s; thrown = t; g = replay(set, thrown); entry = note = ''; go('local'); awake(); buzz(30); if (!t.length) call('on'); botSoon(1800); }
-  function leave() { if (net) return net.leave(); clearTimeout(botT); lock?.release?.(); lock = null; hush(); go('games'); }
+  function start(s, t, id) { net = null; gameId = id ?? Date.now().toString(36) + Math.random().toString(36).slice(2, 6); clearTimeout(botT); set = s; thrown = t; g = replay(set, thrown); entry = note = ''; go('local'); awake(); buzz(30); if (!t.length) call('on'); botSoon(1800); }
+  async function leave() {
+    if (net) return net.leave();
+    const going = g && g.winner === null && thrown.length;
+    if (going && !isPro() && !await ask("End this game? You won't be able to come back to it. With Pro, it waits in Current games.", 'End game', 'Keep playing')) return;
+    clearTimeout(botT); lock?.release?.(); lock = null; hush(); store.set('oche-now', 'null'); if (going && isPro()) toast('Kept in Current games'); go('games');
+  }
   function botSoon(wait) { // the computer takes its turn after a breath, so you can follow it
     clearTimeout(botT); if (net || !g || g.winner !== null || !isBot(g.turn)) return;
     botT = setTimeout(() => { if (net || view() !== 'local' || g.winner !== null || !isBot(g.turn)) return; if (document.querySelector('dialog[open]')) return botSoon(800); add(botMove(g, set, g.turn, set.bots[g.turn])); }, wait ?? (LINE.includes(set.kind) ? 3200 : g.dart ? 1200 : 1900)); }
@@ -186,5 +205,5 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   $('k-miss').onclick = () => add({ p: -1 }); $('k-end').onclick = () => { if (net) return add(Array.from({ length: 3 - g.dart }, () => ({ p: -1 }))); const t = g.turn, d = 3 - g.dart; for (let i = 0; i < d && g.turn === t; i++) { thrown.push({ p: -1 }); g = replay(set, thrown); } keep(); buzz(15); draw(); botSoon(); };
   $('c-miss').onclick = () => add({ m: 0 }); $('c-hit').onclick = () => add({ m: 1 }); $('c-dbl').onclick = () => add({ m: 2 }); $('c-tre').onclick = () => add({ m: 3 });
   for (const k of Object.keys(GAMES)) $('tile-' + k).onclick = () => { buzz(8); open(k); };
-  return { hub, draw, drawSetup, press, leave, remote, off: () => { net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
+  return { hub, draw, drawSetup, press, leave, remote, recover, resume, current, forget, say, slider, title: x => x.kind === '501' ? String(x.start) : GAMES[x.kind].name, and, off: () => { net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
 }

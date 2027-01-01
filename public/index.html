@@ -83,6 +83,7 @@
 
 <section id="games" class="page" hidden>
   <h2>Games</h2>
+  <div id="now" hidden><h3>Current games</h3><ul id="nowList"></ul></div>
   <button class="tile day" id="tile-day"><span><b>Today's ten</b><small></small></span></button>
   <button class="tile o" id="tile-lobby"><span><b>Play friends online</b><small></small></span></button>
   <div class="tiles">
@@ -92,7 +93,7 @@
     <button class="tile t" id="tile-ten"><b>Random ten</b><small></small></button>
   </div>
   <button class="tile p" id="tile-past"><span><b>Past challenges</b><small></small></span></button>
-  <p class="small">In the four small games you can play mates round the same board, or the computer. They need no account or signal.</p>
+  <p class="small">Play mates round the same board, or the computer, as often as you like. No account or signal needed.</p>
 </section>
 
 <section id="setup" class="page" hidden>
@@ -104,6 +105,7 @@
 <section id="lobby" class="page" hidden>
   <button class="up" id="lobBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
   <div id="lobOut"><h2>Play friends online</h2><p>Everyone joins on their own phone, at their own board. Build a playlist and the most legs won takes it, or race through a random ten.</p>
+    <p class="small" id="lobFree"></p>
     <button class="go" id="lobNew">Start a lobby</button>
     <form id="lobForm"><label for="lobEnter">Got a code from a mate?</label><div class="row"><input id="lobEnter" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC234"><button>Join</button></div></form><p id="lobMsg" role="status"></p></div>
   <p id="lobWait" hidden>Opening the lobby…</p>
@@ -111,7 +113,7 @@
     <div id="lobTop"><div><h2>Your lobby</h2><p>Code <b id="lobCode"></b></p></div><button id="lobInvite">Invite</button></div>
     <div id="lobBusy" hidden><p>A match is being played.</p><button id="lobWatch">Go to it</button></div>
     <ul id="lobWho"></ul><button id="lobBot">Add the computer</button>
-    <h3>What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-ten="0">Playlist</button><button data-ten="1">Random ten</button></div>
+    <h3>What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-mode="one">One game</button><button data-mode="list">Playlist</button><button data-mode="ten">Random ten</button></div>
     <ol id="lobList"></ol><div id="lobAdd"><button data-k="501">Add 501</button><button data-k="killer">Add Killer</button><button data-k="clock">Add Clock</button></div>
     <p id="lobTen" hidden>Ten new starting numbers, picked when you start. It's played on its own, so it can't go in a playlist.</p>
     <p class="small" id="lobSum"></p><button class="go" id="lobGo">Start the match</button><p id="lobHold" role="status"></p><button class="quiet" id="lobLeave">Leave the lobby</button>
@@ -155,7 +157,7 @@
     <li><b>Finish on a double.</b> The bull counts as one. Go past zero, leave 1, or reach zero without a double and you're bust: you go back to where you were, and the visit counts as three darts.</li>
     <li><b>Checked out?</b> Say how many darts you used and take a photo before you pull them. The game finds your darts and checks the finish. If it gets one wrong, tap to fix it. The photo never leaves your phone.</li>
     <li><b>Fewest darts wins.</b> The leaderboard shows the darts you took for all ten legs.</li>
-    <li><b>Want more?</b> Play up to three past challenges a day, or any number with Pro. Pro also lets you set up and join private leagues.</li>
+    <li><b>Want more?</b> Play up to three past challenges a day, and three online legs a day. Pro takes away both limits and adds playlists, Random ten, Current games and private leagues.</li>
     <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart and keeps score.</li>
     <li><b>No photo?</b> The checkout still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
@@ -213,7 +215,7 @@
 <dialog id="pro" aria-labelledby="proHead"><div class="rays" aria-hidden="true"></div>
   <button class="quiet" id="proClose">Not now</button>
   <h2 id="proHead">Pro</h2><p id="proWhy"></p>
-  <ul><li><b>Every past challenge</b>Play as many as you like, whenever you like. Without Pro it's three a day.</li><li><b>Private leagues</b>Set them up, invite your mates and play for the week's points.</li></ul>
+  <ul><li><b>Playlists</b>Mix your games in a lobby, set the legs, and see who wins the lot.</li><li><b>Random ten</b>Ten fresh checkouts whenever you want them, alone or with mates.</li><li><b>No limits online</b>Free players get three online legs a day.</li><li><b>Current games</b>Keep as many offline games going as you like and pick them up later.</li><li><b>Every past challenge</b>Free players get three a day.</li><li><b>Private leagues</b>Your mates, your own table.</li></ul>
   <p id="proCost"></p><p id="proMsg" role="status"></p>
   <button class="go" id="proBuy">Get Pro</button><button class="quiet" id="proRestore">Restore purchase</button>
 </dialog>
