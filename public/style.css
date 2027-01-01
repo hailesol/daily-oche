@@ -213,5 +213,6 @@ dialog header{display:flex;justify-content:space-between;align-items:center;padd
   #out{width:400px;border-radius:16px;padding:22px}#local{max-width:760px;margin:auto}.tiles{grid-template-columns:repeat(4,1fr)}.tile{min-height:200px}
   #shot{width:560px;height:auto;max-height:96dvh;margin:auto;border-radius:18px}.frame{width:min(560px,60dvh)}
 }
+@media(max-width:379px){.tile::before{transform:translate(24px,-34px)}.tile.day::before{transform:translate(44px,-10px)}}
 @media(max-height:620px) and (max-width:819px){#gotit{min-height:42px}#game header{padding:8px 16px 5px}#read{min-height:40px}#msg{font-size:16px}#roundNo{display:none}#keys button,.keys button{height:40px}#pad{padding-top:5px;gap:5px}#keys{gap:5px}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
