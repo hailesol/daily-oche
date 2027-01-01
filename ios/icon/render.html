@@ -1,0 +1,29 @@
+<!doctype html><body style="margin:0;background:#000"><canvas id=c width=1024 height=1024></canvas>
+<script type="importmap">{"imports":{"three":"/node_modules/three/build/three.module.js","three/addons/":"/node_modules/three/examples/jsm/"}}</script>
+<script type=module>
+import * as T from 'three';import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
+const V0=0;const V=+new URLSearchParams(location.search).get('v')||1;
+const r=new T.WebGLRenderer({canvas:c,antialias:true,preserveDrawingBuffer:true});r.setPixelRatio(2);r.setSize(1024,1024);r.shadowMap.enabled=true;r.shadowMap.type=T.PCFSoftShadowMap;r.toneMapping=T.ACESFilmicToneMapping;r.toneMappingExposure=.92;
+const s=new T.Scene();s.background=new T.Color('#a3121b');const pm=new T.PMREMGenerator(r);s.environment=pm.fromScene(new RoomEnvironment(),.03).texture;s.environmentIntensity=.34;
+const K=V>6?(V===8?10:12):20;const grain=()=>{const k=document.createElement('canvas');k.width=k.height=512;const x=k.getContext('2d'),d=x.createImageData(512,512);for(let i=0;i<d.data.length;i+=4){const v=150+Math.random()*105;d.data[i]=d.data[i+1]=d.data[i+2]=v;d.data[i+3]=255}x.putImageData(d,0,0);const t=new T.CanvasTexture(k);t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(.05,.05);return t};const G=grain();
+const felt=h=>new T.MeshStandardMaterial({color:h,roughness:.86,bumpMap:G,bumpScale:.6,envMapIntensity:.5});
+const C=V===4||V>6?{k:felt('#8f0912'),w:felt('#c9141f'),r:felt('#f0d6a0'),g:felt('#f0d6a0')}:V===5?{k:felt('#090606'),w:felt('#1d1412'),r:felt('#c00410'),g:felt('#c00410')}:V===6?{k:felt('#7d0810'),w:felt('#b80f1a'),r:felt('#0b0706'),g:felt('#0b0706')}:{k:felt('#0b0706'),w:felt('#e9c88a'),r:felt('#c00410'),g:felt('#00602c')};const B1=V>3?30:16.5,B2=V>3?15:8,bo=V===4||V>6?felt('#0b0706'):V===5?felt('#f0d6a0'):V===6?felt('#f3dcaa'):C.g,bi=V===4||V>6?felt('#ffb000'):V===5?felt('#c00410'):V===6?felt('#0b0706'):C.r;
+const seg=(a,b,i,m)=>{const q=Math.PI/K,t=i*2*Math.PI/K,sh=new T.Shape();sh.absarc(0,0,b,t-q,t+q,false);sh.absarc(0,0,a,t+q,t-q,true);const e=new T.Mesh(new T.ExtrudeGeometry(sh,{depth:6,bevelEnabled:false,curveSegments:16}),m);e.position.z=-6;e.receiveShadow=true;s.add(e)};
+for(let i=0;i<K;i++){const e=i%2;seg(16,99,i,e?C.k:C.w);seg(99,110,i,e?C.r:C.g);seg(110,160,i,e?C.k:C.w);seg(160,172,i,e?C.r:C.g)}
+const disc=(R,m,z)=>{const e=new T.Mesh(new T.CircleGeometry(R,96),m);e.position.z=z;e.receiveShadow=true;s.add(e)};disc(B1,bo,.1);disc(B2,bi,.2);
+const rim=new T.Mesh(new T.RingGeometry(172,240,128),felt('#0e0a0a'));rim.receiveShadow=true;s.add(rim);
+const wire=new T.MeshStandardMaterial({color:'#dfe3e8',metalness:1,roughness:.22});const ring=(R,t=.9)=>{const e=new T.Mesh(new T.TorusGeometry(R,t,10,160),wire);e.position.z=.6;e.castShadow=true;s.add(e)};[B2,B1,99,110,160,172].forEach(x=>ring(x));
+for(let i=0;i<K;i++){const t=i*2*Math.PI/K+Math.PI/K,e=new T.Mesh(new T.CylinderGeometry(.8,.8,172-B1,8),wire);e.position.set(Math.cos(t)*(172+B1)/2,Math.sin(t)*(172+B1)/2,.6);e.rotation.z=t-Math.PI/2;e.castShadow=true;s.add(e)}
+// the dart, along +y from its tip
+const D=new T.Group(),gold=new T.MeshPhysicalMaterial({color:'#ffc43a',metalness:1,roughness:.2,clearcoat:.6}),steel=new T.MeshStandardMaterial({color:'#e9edf2',metalness:1,roughness:.16}),black=new T.MeshPhysicalMaterial({color:'#141012',metalness:.3,roughness:.3,clearcoat:1});
+const lathe=(p,m)=>{const e=new T.Mesh(new T.LatheGeometry(p.map(([x,y])=>new T.Vector2(x,y)),64),m);e.castShadow=e.receiveShadow=true;D.add(e)};
+lathe([[0,-6],[.5,-4],[1.5,8],[2,26]],steel);
+const b=[[2,26],[4.6,30],[7.2,37]];for(let y=40;y<92;y+=5)b.push([7.6,y],[7.6,y+3.1],[6.6,y+3.4],[6.6,y+4.6]);b.push([7.4,95],[5.4,103],[4.2,106]);lathe(b,gold);lathe([[4.2,106],[4.2,110],[3.3,112],[3.3,140],[2.6,146]],black);
+const f=new T.Shape();f.moveTo(0,118);f.lineTo(3,122);f.bezierCurveTo(12,130,25,136,26,148);f.lineTo(26,166);f.bezierCurveTo(26,176,16,179,0,179);f.lineTo(0,118);
+const fm=(h)=>new T.MeshPhysicalMaterial({color:h,roughness:.32,clearcoat:.8,side:T.DoubleSide,envMapIntensity:.9,emissive:V>6?'#b86a00':'#000',emissiveIntensity:.38});
+[0,1,2,3].forEach(i=>{const e=new T.Mesh(new T.ExtrudeGeometry(f,{depth:.9,bevelEnabled:true,bevelSize:.5,bevelThickness:.4,bevelSegments:3,curveSegments:24}),fm(V===2?(i%2?'#ffe9bd':'#c80a16'):V===5?(i%2?'#ffb400':'#ffb400'):V>6?'#ffc814':V===4||V===6?'#fff0cc':'#ffb400'));e.rotation.y=i*Math.PI/2+.5;e.castShadow=true;D.add(e)});
+const dir=V===2?new T.Vector3(.40,.44,.9):V===3?new T.Vector3(.42,.46,.95):new T.Vector3(.42,.42,.9);D.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),dir.normalize());D.scale.set(1.75,1.0,1.75);s.add(D);
+s.add(new T.HemisphereLight('#fff4e0','#401015',.5));const k=new T.SpotLight('#fff0d8',260000,0,.7,.5,2);k.position.set(-150,230,330);k.castShadow=true;k.shadow.mapSize.set(4096,4096);k.shadow.radius=5;k.shadow.bias=-.0006;k.shadow.camera.near=80;k.shadow.camera.far=800;s.add(k);const k2=new T.PointLight('#ff6a50',30000,0,2);k2.position.set(190,-130,170);s.add(k2);
+const cam=new T.PerspectiveCamera(30,1,1,2000);if(V>3){cam.fov=27;cam.position.set(-80,-100,372);cam.lookAt(V>6?36:33,V>6?38:35,34)}else if(V===2){cam.fov=30;cam.position.set(-70,-95,360);cam.lookAt(30,36,30)}else if(V===3){cam.fov=27;cam.position.set(-50,-120,370);cam.lookAt(28,33,34)}else{cam.fov=27;cam.position.set(-95,-85,365);cam.lookAt(34,30,36)}cam.updateProjectionMatrix();
+r.render(s,cam);document.title='ok';
+</script>

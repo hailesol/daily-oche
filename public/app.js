@@ -4,6 +4,7 @@ import {watch} from './watch.js';
 import {call as shout,hush,calling,setCalling} from './ref.js';
 import {localGames} from './local.js';
 import {lobbies} from './lobby.js';
+import {competitions} from './comps.js';
 import {fewest as canOut} from './rules.js';
 const $=i=>document.getElementById(i),N=10,PX=800;
 const IMPOSSIBLE=[163,166,169,172,173,175,176,178,179];
@@ -59,24 +60,24 @@ function cheer(n,darts){$('cheerN').textContent=n;$('cheerT').textContent=`check
   return new Promise(ok=>{const end=()=>{clearTimeout(t);$('cheer').hidden=true;ok()},t=setTimeout(end,1300);$('cheer').onclick=end})}
 
 /* ---- drawing ---- */
-const DEPTH={home:0,games:0,table:0,you:0,setup:1,days:1,lobby:1,play:2,local:2},FREE=['games','setup','local','lobby']; // FREE: open without an account
+const DEPTH={home:0,games:0,table:0,you:0,setup:1,days:1,lobby:1,comps:1,comp:1.5,play:2,local:2},FREE=['games','setup','local','lobby','comps']; // FREE: open without an account
 function slide(fn,from,to){ // deeper screens push in from the right, going back reverses it, and tabs cross-fade
   const a=DEPTH[from],b=DEPTH[to];if(from===to||!document.startViewTransition||matchMedia('(prefers-reduced-motion:reduce)').matches||document.hidden)return fn();
   document.documentElement.dataset.move=b>a?'in':b<a?'back':'tab';const t=document.startViewTransition(fn);t.ready.catch(()=>{});t.finished.catch(()=>{}).then(()=>delete document.documentElement.dataset.move)}
 function go(v){
   if(v!=='play'&&S?.past&&today){({S,at}=today);linkedAt=0;msg=entry='';refresh().then(draw)} // a past challenge is only ever open on the play screen
   const from=view;slide(()=>{view=v;draw();scrollTo(0,0)},from,v);
-  if(!S)return;if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar();if(v==='play'&&!S.done)need()}
+  if(!S)return;if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar();if(v==='comps'||v==='comp'||v==='games')comps.refresh().then(()=>{if(view==='games')draw()});if(v==='home')comps.refresh().then(comps.homeMatches);if(v==='play'&&!S.done)need()}
 const need=()=>{if(S&&!S.done&&canOut(S.left))shout('r'+S.left)};
 $('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
 function draw(){
   const on=!!S&&!editing,fin=on&&S.done,p=on&&view==='play';
-  const free=!editing&&FREE.includes(view);$('boot').hidden=booted;$('games').hidden=view!=='games'||editing;$('setup').hidden=view!=='setup'||editing;$('local').hidden=view!=='local'||editing;$('lobby').hidden=view!=='lobby'||editing;
+  const free=!editing&&FREE.includes(view);$('boot').hidden=booted;$('games').hidden=view!=='games'||editing;$('setup').hidden=view!=='setup'||editing;$('local').hidden=view!=='local'||editing;$('lobby').hidden=view!=='lobby'||editing;$('comps').hidden=view!=='comps'||editing;$('comp').hidden=view!=='comp'||!on;
   document.body.dataset.view=free?view:on?(fin&&p?'over':view):'start';$('home').hidden=!on||view!=='home';$('days').hidden=!on||view!=='days';
-  $('start').hidden=on||!booted||free;$('guest').hidden=editing;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on&&!['games','setup','lobby'].includes(view)||editing||!!camKey||p&&!fin||view==='local';
-  for(const b of $('nav').children)b.dataset.v===(view==='play'?S?.past?'games':'home':['days','setup','lobby'].includes(view)?'games':view)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
-  if(view==='games'){local.hub();$('tile-lobby').querySelector('small').textContent=lobby.live()?'Your match is on. Tap to go back.':lobby.here()?'Your lobby is open.':'Your own lobby, your playlist, everyone on their own phone.';$('tile-lobby').classList.toggle('on',lobby.here());nowGames();$('tile-day').querySelector('small').textContent=S?S.done?`Done in ${S.thrown} darts`:S.visits?`Carry on, leg ${S.cleared+1} of ${N}`:'Same numbers for everyone. Fewest darts wins.':'Same numbers for everyone. Log in to play.';$('tile-past').querySelector('small').textContent=S?S.pro?'Play as many as you like.':`${S.free} of 3 free plays left today.`:'Every day you missed. Log in to play.'}
-  if(view==='lobby')lobby.draw();if(view==='setup')local.drawSetup();if(view==='local')local.draw();$('refOn').setAttribute('aria-checked',calling());
+  $('start').hidden=on||!booted||free;$('guest').hidden=editing;$('game').hidden=!p||fin;$('over').hidden=!p||!fin;$('table').hidden=!on||view!=='table';$('you').hidden=!on||view!=='you';$('nav').hidden=!on&&!['games','setup','lobby','comps'].includes(view)||editing||!!camKey||p&&!fin||view==='local';
+  for(const b of $('nav').children)b.dataset.v===(view==='play'?S?.past?'games':'home':['days','setup','lobby','comps','comp'].includes(view)?'games':view)?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  if(view==='games'){local.hub();$('tile-lobby').querySelector('small').textContent=lobby.live()?'Your match is on. Tap to go back.':lobby.here()?'Your lobby is open.':'Your own lobby, your playlist, everyone on their own phone.';$('tile-lobby').classList.toggle('on',lobby.here());nowGames();const ci=comps.count(),ct=comps.todo();$('tile-comps').querySelector('small').textContent=ci?`${ci===1?'Someone wants':ci+' people want'} to play you.`:ct?`${ct} ${ct===1?'match':'matches'} for you to play.`:'Run your own 501 league or cup.';$('tile-comps').classList.toggle('on',!!ci);$('tile-comps').classList.toggle('locked',!proNow());$('tile-day').querySelector('small').textContent=S?S.done?`Done in ${S.thrown} darts`:S.visits?`Carry on, leg ${S.cleared+1} of ${N}`:'Same numbers for everyone. Fewest darts wins.':'Same numbers for everyone. Log in to play.';$('tile-past').querySelector('small').textContent=S?S.pro?'Play as many as you like.':`${S.free} of 3 free plays left today.`:'Every day you missed. Log in to play.'}
+  if(view==='lobby')lobby.draw();if(view==='comps'||view==='comp'&&S)comps.draw();if(view==='setup')local.drawSetup();if(view==='local')local.draw();$('refOn').setAttribute('aria-checked',calling());
   if(!on)return;
   if(p&&!fin){
     const i=S.cleared,l=S.legs[i],n=S.left,way=finish(n);
@@ -97,7 +98,7 @@ function draw(){
       $('key').hidden=S.photos.length>=N;placing()}
     clock()}
   if(view==='home')drawHome();
-  $('proSay').textContent=S.pro?'You have Pro. Everything is open, with no limits.':'Playlists, Random ten, Current games and no limits.';$('proOpen').hidden=S.pro;
+  $('proSay').textContent=S.pro?'You have Pro. Everything is open, with no limits.':'501 leagues, knockouts, playlists, Random ten and no limits.';$('proOpen').hidden=S.pro;
   $('secureMe').hidden=S.secure;$('youName').textContent=S.name;const st=S.stats;
   $('stats').replaceChildren(...[['Played',st.played],['Best',st.best??'–'],['Average',st.average??'–'],['Streak',st.streak]].map(([a,b])=>{const d=el('div');d.append(el('p',b),el('span',a));return d}))}
 function pace(){$('undo').hidden=!left('undo')}
@@ -402,7 +403,7 @@ function openPro(why=''){$('proWhy').textContent=why;$('proMsg').textContent='';
   $('proCost').textContent=bridge?'':'£2.99, paid once. Pro is on its way with the iPhone app, and will work here too when you log in.';if(!$('pro').open)$('pro').showModal();
   if(bridge)native('price').then(r=>{if(!r?.price)throw 0;$('proCost').textContent=`${r.price}, paid once. No subscription.`;$('proBuy').textContent=`Get Pro for ${r.price}`;$('proBuy').disabled=false}).catch(()=>$('proCost').textContent="The App Store isn't answering. Check your connection and try again.")}
 $('proOpen').onclick=()=>openPro();$('proClose').onclick=()=>$('pro').close();
-async function unlock(jws){store.set('daily-oche-owed','1');await call('pro',{jws});store.set('daily-oche-owed','0');await refresh();if($('pro').open)$('pro').close();buzz([40,60,90]);toast("You're Pro. Everything is open.",4500);draw();lobby.recheck();await joinInvite()}
+async function unlock(jws){store.set('daily-oche-owed','1');await call('pro',{jws});store.set('daily-oche-owed','0');await refresh();if($('pro').open)$('pro').close();buzz([40,60,90]);toast("You're Pro. Everything is open.",4500);draw();lobby.recheck();comps.resume();await joinInvite()}
 async function shop(what,busyText){const b=[$('proBuy'),$('proRestore')];b.forEach(x=>x.disabled=true);$('proMsg').textContent=busyText;
   try{const r=await native(what);if(r?.jws)await unlock(r.jws);else $('proMsg').textContent=r?.pending?'Waiting for approval. Pro will open as soon as the purchase goes through.':what==='restore'?"There's no Pro purchase on this Apple Account.":''}
   catch(e){$('proMsg').textContent=e?.status!==undefined?`${e.message} If you've paid, tap Restore purchase. You won't be charged again.`:"The purchase didn't go through. You haven't been charged."}
@@ -453,18 +454,20 @@ $('goneForm').onsubmit=async e=>{e.preventDefault();$('goneYes').disabled=true;$
   catch(x){$('goneMsg').textContent=x.message}$('goneYes').disabled=false};
 $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"This player has no password, so you won't be able to get back in. Log out anyway?",'Log out'))return;
   try{lobby.quit();await call('logout',{});store.set('oche-pro','0');try{localStorage.removeItem(KEY)}catch{}delete mem[KEY];location.replace('/')}catch(e){toast(e.message,4000)}};
-$('tile-day').onclick=()=>go(S?'play':'home');$('tile-past').onclick=()=>go(S?'days':'home');$('hGames').onclick=()=>go('games');$('hLocal').onclick=e=>{const b=e.target.closest('button');if(b)$('tile-'+b.dataset.k).click()};$('guest').onclick=()=>go('games');$('tile-lobby').onclick=$('hLobby').onclick=()=>{buzz(8);go(lobby.live()?'local':'lobby')};$('setBack').onclick=$('daysBack').onclick=$('lobBack').onclick=()=>{buzz(8);go('games')};$('refOn').onclick=()=>{setCalling(!calling());draw()};
+$('tile-day').onclick=()=>go(S?'play':'home');$('tile-past').onclick=()=>go(S?'days':'home');$('hGames').onclick=()=>go('games');$('hLocal').onclick=e=>{const b=e.target.closest('button');if(b)$('tile-'+b.dataset.k).click()};$('guest').onclick=()=>go('games');$('tile-comps').onclick=$('hComps').onclick=()=>{buzz(8);go('comps')};$('tile-lobby').onclick=$('hLobby').onclick=()=>{buzz(8);go(lobby.live()?'local':'lobby')};$('setBack').onclick=$('daysBack').onclick=$('lobBack').onclick=()=>{buzz(8);go('games')};$('refOn').onclick=()=>{setCalling(!calling());draw()};
 const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
 
 const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view,isPro:()=>proNow(),openPro:w=>openPro(w)});
 const proNow=()=>S?!!S.pro:store.get('oche-pro')==='1'&&store.get('daily-oche-been')==='1'; // offline, go by what the server last said
-const lobby=lobbies({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,local:()=>local,isPro:()=>proNow(),openPro:w=>openPro(w)});
+const lobby=lobbies({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,local:()=>local,isPro:()=>proNow(),openPro:w=>openPro(w),toComp:c=>comps.open(c)});
+const comps=competitions({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,isPro:()=>proNow(),openPro:w=>openPro(w),lobby:()=>lobby});
+let compInvite=new URLSearchParams(location.search).get('comp');
 let lobbyInvite=new URLSearchParams(location.search).get('lobby');
-async function joinLobby(){if(!S)return;if(lobbyInvite){const c=lobbyInvite;lobbyInvite=null;history.replaceState(null,'','/');await lobby.join(c)}else if(!lobby.resume())await lobby.back()}
+async function joinLobby(){if(!S)return;comps.refresh().then(()=>{if(view==='home')comps.homeMatches();if(view==='games')draw()});if(compInvite){const c=compInvite;compInvite=null;history.replaceState(null,'','/');return comps.join(c)}if(comps.resume())return;if(lobbyInvite){const c=lobbyInvite;lobbyInvite=null;history.replaceState(null,'','/');await lobby.join(c)}else if(!lobby.resume())await lobby.back()}
 { // swipe in from the left edge to go back, where there's no browser to do it
   let x=null,y=0;const alone=bridge||matchMedia('(display-mode:standalone)').matches;
   if(alone){addEventListener('touchstart',e=>{const t=e.touches[0];x=e.touches.length===1&&t.clientX<26?t.clientX:null;y=t.clientY},{passive:true});
-    addEventListener('touchend',e=>{if(x===null)return;const t=e.changedTouches[0];if(t.clientX-x>80&&Math.abs(t.clientY-y)<70&&!document.querySelector('dialog[open]')){const b={play:'back',local:'locBack',setup:'setBack',days:'daysBack',lobby:'lobBack'}[view];if(b&&!$(b).hidden)$(b).click()}x=null},{passive:true})}}
+    addEventListener('touchend',e=>{if(x===null)return;const t=e.changedTouches[0];if(t.clientX-x>80&&Math.abs(t.clientY-y)<70&&!document.querySelector('dialog[open]')){const b={play:'back',local:'locBack',setup:'setBack',days:'daysBack',lobby:'lobBack',comps:'cpBack',comp:'cBack'}[view];if(b&&!$(b).hidden)$(b).click()}x=null},{passive:true})}}
 
 function nowGames(){ // offline games under way, kept with Pro
   const off=local.current().map(x=>({head:`${local.title(x.set)}: ${local.and(x.set.players)}`,sub:local.say(x),at:x.at,open:()=>local.resume(x),off:()=>local.forget(x.id)}));
@@ -483,7 +486,7 @@ setInterval(wake,20000);document.addEventListener('visibilitychange',wake);
   if(cam){history.replaceState(null,'','/');try{camKey=(await call('pair/claim',{code:cam})).token;const day=new URLSearchParams(q).get('day');take(await call('state'+(day?'?past=1&date='+encodeURIComponent(day):'')));view='play';booted=true;draw();cameraReady();warmUp()}catch(e){camKey=null;toast(e.message,6000)}}
   if(camKey){}else try{take(await call('state'));setTimeout(warmUp,2500)}catch(e){if(e.status!==401)$('nameMsg').textContent=e.message;if(e.status===0){view='games';toast("You're offline. 501, Killer and Around the Clock still work.",5000);const t=setInterval(async()=>{if(S)return clearInterval(t);try{take(await call('state'));clearInterval(t);draw();fillHome();loadLeagues()}catch(x){if(x.status===401)clearInterval(t)}},15000)}}
   if(!S&&view!=='games'){form(store.get('daily-oche-been')?'login':'join')}
-  if(lobbyInvite&&!S)$('pitch').textContent="A mate has invited you to their darts lobby. Create an account or log in and you'll go straight in.";else if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten checkouts each day. Fewest darts wins."}
+  if(compInvite&&!S)$('pitch').textContent="A mate has invited you to their 501 competition. Create an account or log in to join it.";else if(lobbyInvite&&!S)$('pitch').textContent="A mate has invited you to their darts lobby. Create an account or log in and you'll go straight in.";else if(invite&&!S){$('pitch').textContent="You've been invited to a private league. Create an account or log in to join it. Everyone gets the same ten checkouts each day. Fewest darts wins."}
   if(!S&&view==='games')form(store.get('daily-oche-been')?'login':'join');
-  booted=true;draw();if(!camKey){if(S)fillHome();await loadLeagues();if(S&&view==='home')drawHome();await joinInvite();owed();reminders();if(!lobbyInvite&&!invite&&view!=='table')local.recover();joinLobby()}
+  booted=true;draw();if(!camKey){if(S)fillHome();await loadLeagues();if(S&&view==='home')drawHome();await joinInvite();owed();reminders();if(!lobbyInvite&&!compInvite&&!invite&&view!=='table')local.recover();joinLobby()}
 }

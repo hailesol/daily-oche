@@ -3,6 +3,7 @@ import { RegExpMatcher, englishDataset, englishRecommendedTransformers } from 'o
 import { fewest, fitsOut, HALF } from '../public/rules.js';
 import { BANDS } from '../public/games.js';
 import { fromApple } from './apple.js';
+import { COMP_SCHEMA, compRoute, quit } from './comps.js';
 export { Lobby } from './lobby.js';
 
 const FIX = 20_000;          // how long the latest score can be undone
@@ -40,6 +41,7 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS sessions (token TEXT PRIMARY KEY, player TEXT NOT NULL, expires INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS tries (who TEXT PRIMARY KEY, slot INTEGER NOT NULL, n INTEGER NOT NULL)`,
   `CREATE TABLE IF NOT EXISTS signups (who TEXT PRIMARY KEY, date TEXT NOT NULL, n INTEGER NOT NULL)`,
+  ...COMP_SCHEMA,
 ];
 
 /* ---------- small helpers ---------- */
@@ -319,6 +321,7 @@ async function api(req, env, url) {
   }
   const code = String(body.code ?? url.searchParams.get('code') ?? '').toUpperCase();
   const confirmed = url.searchParams.get('confirmed') === '1';
+  if (/^(GET|POST) comps?(\/|$)/.test(route)) { const p = await who(req, env); return compRoute(route, { env, p, pro: () => { if (!p.pro) throw needPro('501 leagues and knockouts come with Pro.'); }, body, url, now, spell, clean, rude, Fail, guard: () => guard(env, meta, req, 'league', now), lobby: c => env.LOBBY.get(env.LOBBY.idFromName(c)) }); }
   switch (route) {
     case 'POST player': { // change name
       const name = nameOf(body), p = await who(req, env);
@@ -372,6 +375,7 @@ async function api(req, env, url) {
       const me = await who(req, env), failed = await guard(env, meta, req, 'delete:' + me.id, now), p = await env.DB.prepare('SELECT id, pass, salt FROM players WHERE id = ?').bind(me.id).first();
       if (p.pass && await locked(p.salt, keyOf(body.key)) !== p.pass) { await failed(); throw new Fail(401, "That password isn't right."); }
       const q = s => env.DB.prepare(s).bind(p.id);
+      await quit(env, p.id);
       await env.DB.batch([...['passes', 'online', 'reports', 'outs', 'games', 'checks', 'plays', 'members', 'pairs', 'cameras', 'sessions'].map(t => q(`DELETE FROM ${t} WHERE player = ?1`)),
         q('UPDATE leagues SET owner = COALESCE((SELECT player FROM members WHERE league = code LIMIT 1), owner) WHERE owner = ?1'), q('DELETE FROM leagues WHERE owner = ?1'), q('DELETE FROM players WHERE id = ?1')]);
       return { cookie: cookie('', 0) };
@@ -436,6 +440,7 @@ async function api(req, env, url) {
       const p = await who(req, env), c = tidy(body.code), missed = await guard(env, meta, req, 'lobby', now);
       const got = /^[A-Z0-9]{6}$/.test(c) ? await env.LOBBY.get(env.LOBBY.idFromName(c)).enter({ id: p.id, name: p.name, pro: !!p.pro }) : null;
       if (!got) { await missed(); throw new Fail(404, 'No lobby has that code. It may have closed.'); }
+      if (got.not) throw new Fail(403, 'That lobby is for somebody else\'s league match.');
       if (got.full) throw new Fail(409, 'That lobby is full.');
       return { code: c, ...got };
     }

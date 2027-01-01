@@ -6,7 +6,7 @@
 <meta property="og:title" content="The Oche"><meta property="og:description" content="A new ten checkouts every day, plus 501, Killer and Around the Clock with a referee calling the scores.">
 <link rel="manifest" href="manifest.webmanifest"><link rel="apple-touch-icon" href="icon-180.png"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#b3161f"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="The Oche">
-<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='16' fill='%23160c0b'/%3E%3Ccircle cx='16' cy='16' r='11' fill='%23f7ead0'/%3E%3Ccircle cx='16' cy='16' r='6' fill='%2312754a'/%3E%3Ccircle cx='16' cy='16' r='3' fill='%23d32b30'/%3E%3C/svg%3E">
+<link rel="icon" href="icon-192.png">
 <link rel="preload" href="fonts/passion-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css"></head>
 <body data-view="play">
@@ -37,11 +37,12 @@
   <div id="hGo"><button class="go" id="hMain"></button><div class="pair" id="hMore" hidden><button id="hResult">See my result</button><button id="hShare">Share it</button></div></div>
   <p id="hNext"></p>
   <div class="sheet">
+    <section id="hMatches" hidden><h2>Your matches</h2><button class="quiet aside" id="hComps">Leagues</button><ul class="cards" id="hMatchList"></ul></section>
     <section><h2>Your week</h2><p class="aside" id="streak"></p><ol id="week"></ol></section>
     <section><h2>Today's board</h2><button class="quiet aside" id="hTable">See all</button><ol id="hRows"></ol></section>
     <section><h2>Past challenges</h2><button class="quiet aside" id="hAll">Calendar</button><p id="hFree"></p><div id="hPast"></div></section>
     <section><h2>Play now</h2><button class="quiet aside" id="hGames">All games</button><div id="hLocal"><button data-k="501"><b>501</b></button><button data-k="killer"><b>Killer</b></button><button data-k="clock"><b>Clock</b></button></div><button id="hLobby">Play friends online</button></section>
-    <section><h2>Private leagues</h2><div id="hLeagues"></div></section>
+    <section><h2>Daily leagues</h2><div id="hLeagues"></div></section>
   </div>
 </section>
 
@@ -86,6 +87,7 @@
   <div id="now" hidden><h3>Current games</h3><ul id="nowList"></ul></div>
   <button class="tile day" id="tile-day"><span><b>Today's ten</b><small></small></span></button>
   <button class="tile o" id="tile-lobby"><span><b>Play friends online</b><small></small></span></button>
+  <button class="tile l" id="tile-comps"><span><b>Leagues and knockouts</b><small></small></span></button>
   <div class="tiles">
     <button class="tile x" id="tile-501"><b>501</b><small></small></button>
     <button class="tile k" id="tile-killer"><b>Killer</b><small></small></button>
@@ -102,6 +104,31 @@
   <form id="setForm"><h3>Players</h3><ol id="setPlayers"></ol><div class="pair"><button type="button" id="setAdd">Add a player</button><button type="button" id="setBot">Add the computer</button></div><div id="setOptions"></div><p class="small" id="setNote"></p><button class="go" id="setGo">Game on</button></form>
 </section>
 
+<section id="comps" class="page" hidden>
+  <button class="up" id="cpBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
+  <h2>Leagues and knockouts</h2>
+  <p id="cpWhy">Run your own 501 league or knockout with your mates. The app makes the fixtures, keeps the scores and crowns the winner. You play each match live, whenever suits you both.</p>
+  <div id="cpMatches" hidden><h3>Your matches</h3><ul class="cards" id="cpMatchList"></ul></div>
+  <ul id="cpList"></ul><button class="go" id="cpNew">Start a new one</button>
+  <form id="cpJoin"><label for="cpCode">Got a code from a mate?</label><div class="row"><input id="cpCode" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="9" placeholder="ABCD234"><button>Join</button></div></form>
+  <div id="cpMake" hidden><form id="cpForm"><div id="cpKind" role="group" aria-label="League or knockout"><button type="button" data-kind="league">League</button><button type="button" data-kind="cup">Knockout</button></div><p id="cpSay"></p>
+    <label for="cpName">Name</label><input id="cpName" maxlength="24" autocomplete="off" placeholder="Thursday Night League" required minlength="2"><div id="cpOptions"></div><button class="go" id="cpGo">Create it</button><button type="button" class="quiet" id="cpCancel">Cancel</button></form></div>
+</section>
+
+<section id="comp" class="page" hidden>
+  <button class="up" id="cBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Leagues</button>
+  <h2 id="cName"></h2><p id="cRules"></p>
+  <div id="cBody">
+    <div id="cChamp" hidden><div class="rays" aria-hidden="true"></div><p id="cChampName"></p><p id="cChampSay"></p></div>
+    <div id="cOpen" hidden><div id="cTop"><p>Code <b id="cCode"></b></p><button id="cInvite">Invite</button></div><ul id="cPlayers"></ul><button class="go" id="cStart"></button><p class="small" id="cWait" role="status"></p></div>
+    <div id="cMine" hidden><h3>Your matches</h3><ul class="cards" id="cMineList"></ul></div>
+    <div id="cTabs" role="group" aria-label="View"><button data-tab="main">Table</button><button data-tab="all">Fixtures</button></div>
+    <div id="cTable"><table><thead><tr><th scope="col"><span class="vh">Place</span></th><th scope="col">Player</th><th scope="col"><abbr title="Played">P</abbr></th><th scope="col"><abbr title="Won">W</abbr></th><th scope="col"><abbr title="Lost">L</abbr></th><th scope="col"><abbr title="Leg difference">+/-</abbr></th><th scope="col">Pts</th></tr></thead><tbody id="cRows"></tbody></table><p class="small">Five points for a win, none for a loss. Level on points goes to leg difference.</p></div>
+    <div id="cBracket" tabindex="0" aria-label="Bracket"></div><div id="cFixtures"></div>
+    <p class="small" id="cOrg"></p><div class="pair" id="cEnd"><button class="quiet" id="cLeave">Leave</button><button class="quiet" id="cDelete">Delete</button></div>
+  </div>
+</section>
+
 <section id="lobby" class="page" hidden>
   <button class="up" id="lobBack"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg>Games</button>
   <div id="lobOut"><h2>Play friends online</h2><p>Everyone joins on their own phone, at their own board. Build a playlist and the most legs won takes it, or race through a random ten.</p>
@@ -110,10 +137,10 @@
     <form id="lobForm"><label for="lobEnter">Got a code from a mate?</label><div class="row"><input id="lobEnter" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="8" placeholder="ABC234"><button>Join</button></div></form><p id="lobMsg" role="status"></p></div>
   <p id="lobWait" hidden>Opening the lobby…</p>
   <div id="lobIn" hidden>
-    <div id="lobTop"><div><h2>Your lobby</h2><p>Code <b id="lobCode"></b></p></div><button id="lobInvite">Invite</button></div>
+    <div id="lobTop"><div><h2 id="lobTitle">Your lobby</h2><p id="lobFix" hidden></p><p>Code <b id="lobCode"></b></p></div><button id="lobInvite">Invite</button></div>
     <div id="lobBusy" hidden><p>A match is being played.</p><button id="lobWatch">Go to it</button></div>
     <ul id="lobWho"></ul><button id="lobBot">Add the computer</button>
-    <h3>What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-mode="one">One game</button><button data-mode="list">Playlist</button><button data-mode="ten">Random ten</button></div>
+    <h3 id="lobHead">What are you playing?</h3><div id="lobMode" role="group" aria-label="What are you playing?"><button data-mode="one">One game</button><button data-mode="list">Playlist</button><button data-mode="ten">Random ten</button></div>
     <ol id="lobList"></ol><div id="lobAdd"><button data-k="501">Add 501</button><button data-k="killer">Add Killer</button><button data-k="clock">Add Clock</button></div>
     <p id="lobTen" hidden>Ten new starting numbers, picked when you start. It's played on its own, so it can't go in a playlist.</p>
     <p class="small" id="lobSum"></p><button class="go" id="lobGo">Start the match</button><p id="lobHold" role="status"></p><button class="quiet" id="lobLeave">Leave the lobby</button>
@@ -157,7 +184,7 @@
     <li><b>Finish on a double.</b> The bull counts as one. Go past zero, leave 1, or reach zero without a double and you're bust: you go back to where you were, and the visit counts as three darts.</li>
     <li><b>Checked out?</b> Say how many darts you used and take a photo before you pull them. The game finds your darts and checks the finish. If it gets one wrong, tap to fix it. The photo never leaves your phone.</li>
     <li><b>Fewest darts wins.</b> The leaderboard shows the darts you took for all ten legs.</li>
-    <li><b>Want more?</b> Play up to three past challenges a day, and three online legs a day. Pro takes away both limits and adds playlists, Random ten, Current games and private leagues.</li>
+    <li><b>Want more?</b> Play up to three past challenges a day, and three online legs a day. Pro takes away both limits and adds 501 leagues and knockouts, playlists, Random ten, Current games and daily leagues.</li>
     <li><b>Rather not type?</b> Tap Auto-score and prop a phone in front of your board. It reads every dart and keeps score.</li>
     <li><b>No photo?</b> The checkout still counts, but your score shows as unconfirmed, and players can filter it out of the leaderboard.</li>
     <li><b>Typed it wrong?</b> You can undo your last score for 20 seconds. After that it stands.</li>
@@ -215,12 +242,16 @@
 <dialog id="pro" aria-labelledby="proHead"><div class="rays" aria-hidden="true"></div>
   <button class="quiet" id="proClose">Not now</button>
   <h2 id="proHead">Pro</h2><p id="proWhy"></p>
-  <ul><li><b>Playlists</b>Mix your games in a lobby, set the legs, and see who wins the lot.</li><li><b>Random ten</b>Ten fresh checkouts whenever you want them, alone or with mates.</li><li><b>No limits online</b>Free players get three online legs a day.</li><li><b>Current games</b>Keep as many offline games going as you like and pick them up later.</li><li><b>Every past challenge</b>Free players get three a day.</li><li><b>Private leagues</b>Your mates, your own table.</li></ul>
+  <ul><li><b>Playlists</b>Mix your games in a lobby, set the legs, and see who wins the lot.</li><li><b>501 leagues and knockouts</b>Set one up, invite your mates, and the app runs it.</li><li><b>Random ten</b>Ten fresh checkouts whenever you want them, alone or with mates.</li><li><b>No limits online</b>Free players get three online legs a day.</li><li><b>Current games</b>Keep as many offline games going as you like and pick them up later.</li><li><b>Every past challenge</b>Free players get three a day.</li><li><b>Daily leagues</b>Your mates' own table for the daily ten.</li></ul>
   <p id="proCost"></p><p id="proMsg" role="status"></p>
   <button class="go" id="proBuy">Get Pro</button><button class="quiet" id="proRestore">Restore purchase</button>
 </dialog>
 
 <dialog id="out" aria-labelledby="outHead"><h2 id="outHead"></h2><p id="outSay"></p><div id="outDarts"><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button></div><button id="outBust">It wasn't on a double</button><button class="quiet" id="outBack">Back</button></dialog>
+
+<dialog id="when" aria-labelledby="whenHead"><h2 id="whenHead"></h2><button class="go" id="whenNow">Invite to play now</button><form id="whenForm"><label for="whenAt">Or ask for a time</label><input type="datetime-local" id="whenAt" required><button id="whenAsk">Ask for this time</button></form><button class="quiet" id="whenBack">Back</button></dialog>
+
+<dialog id="award"><p>Who gets the win? It can't be changed afterwards.</p><div class="pair"><button id="awardA"></button><button id="awardB"></button></div><button class="quiet" id="awardNo">Cancel</button></dialog>
 
 <dialog id="ask"><p id="askText"></p><div class="pair"><button class="go" id="askYes"></button><button id="askNo">Cancel</button></div></dialog>
 <script type="module" src="app.js"></script>

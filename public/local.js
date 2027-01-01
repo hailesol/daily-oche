@@ -141,7 +141,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     if (!g) return go('games');
     const over = g.winner !== null, me = g.players[g.turn]; refIcon();
     const mine = mineNow(); $('locPlay').classList.toggle('wait', !mine); for (const k of ['x-pad', 'k-foot', 'c-foot']) $(k).inert = !mine; $('locBack').setAttribute('aria-label', net ? 'Leave the match' : 'Back to games');
-    $('locTitle').textContent = net && net.L.legs.length > 1 ? `${set.kind === '501' ? set.start : GAMES[set.kind].name}, leg ${net.leg + 1} of ${net.L.legs.length}` : set.kind === 'ten' ? 'Random ten' : set.kind === '501' ? set.legs > 1 ? `${set.start}, leg ${g.leg}` : String(set.start) : GAMES[set.kind].name; $('locUndo').disabled = net ? net.me < 0 || net.L.undoable !== net.L.order[net.me] : !throwers(set, thrown).some(i => i >= 0 && !isBot(i));
+    $('locTitle').textContent = net && net.L.legs.length > 1 ? `${set.kind === '501' ? set.start : GAMES[set.kind].name}, leg ${net.leg + 1}${net.L.fix ? '' : ` of ${net.L.legs.length}`}` : set.kind === 'ten' ? 'Random ten' : set.kind === '501' ? set.legs > 1 ? `${set.start}, leg ${g.leg}` : String(set.start) : GAMES[set.kind].name; $('locUndo').disabled = net ? net.me < 0 || net.L.undoable !== net.L.order[net.me] : !throwers(set, thrown).some(i => i >= 0 && !isBot(i));
     $('locPlay').hidden = over; $('won').hidden = !over; $('locPlay').dataset.kind = set.kind; if (over) return drawWon();
     for (const k of ['501', 'killer', 'clock']) $('p-' + k).hidden = k !== (set.kind === 'ten' ? '501' : set.kind);
     if (LINE.includes(set.kind)) { const ten = set.kind === 'ten', at = shown(), me = g.players[at];
