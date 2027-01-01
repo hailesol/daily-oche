@@ -3,10 +3,17 @@ import WebKit
 
 /// Used by the automatic build to check the app really works in a simulator. It isn't part of the App Store version.
 enum SelfTest {
+    static var trouble: [String] = []
     static func runIfAsked(_ web: WKWebView) {
         guard ProcessInfo.processInfo.environment["OCHE_TEST"] == "1" else { return }
         Task { @MainActor in
-            try? await Task.sleep(for: .seconds(8))
+            let began = Date()
+            var ready = false
+            while !ready, Date().timeIntervalSince(began) < 150 {
+                try? await Task.sleep(for: .seconds(1))
+                ready = (try? await web.evaluateJavaScript("!!document.querySelector('#start') && !document.querySelector('#start').hidden")) as? Bool ?? false
+            }
+            let waited = Int(Date().timeIntervalSince(began))
             let script = """
             const j = async (p, b) => { const r = await fetch('/api/' + p, b ? { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(b) } : {}); return [r.status, await r.json()]; };
             const out = { secure: isSecureContext, camera: !!navigator.mediaDevices?.getUserMedia, isolated: !!self.crossOriginIsolated, wake: !!navigator.wakeLock, speech: !!window.speechSynthesis, subtle: !!crypto.subtle, view: document.body.dataset.view };
@@ -22,6 +29,7 @@ enum SelfTest {
             """
             var line: String
             do { line = try await web.callAsyncJavaScript(script, arguments: [:], in: nil, contentWorld: .page) as? String ?? "no answer" } catch { line = "failed: \(error)" }
+            line = "{\"ready\":\(ready),\"seconds\":\(waited),\"trouble\":\(trouble),\"url\":\"\(web.url?.absoluteString ?? "none")\"}\n" + line
             let place = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("selftest.json")
             try? line.write(to: place, atomically: true, encoding: .utf8)
         }

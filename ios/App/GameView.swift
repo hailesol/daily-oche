@@ -64,6 +64,11 @@ final class GameController: UIViewController, WKUIDelegate, WKNavigationDelegate
         present(SFSafariViewController(url: target), animated: true)
     }
 
+    #if DEBUG
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) { SelfTest.trouble.append("\(error)") }
+    func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) { SelfTest.trouble.append("\(error)") }
+    #endif
+
     // If iOS clears the page to save memory, start it again. Every score is already on the server.
     func webViewWebContentProcessDidTerminate(_ webView: WKWebView) { webView.load(URLRequest(url: Self.home)) }
 }
