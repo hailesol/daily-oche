@@ -38,7 +38,7 @@ input::placeholder{color:#7d6a58;font-weight:400}label{font-weight:600}
 #play{min-height:58px;font-size:27px}
 
 /* home: the board carries on off the edge, and keeps playing the day's legs */
-#home{min-height:100dvh;padding-top:var(--top);overflow:hidden;display:flex;flex-direction:column}
+#home{min-height:100dvh;padding-top:var(--top);overflow:clip;display:flex;flex-direction:column}
 #home>header{display:flex;justify-content:space-between;align-items:baseline;gap:12px;padding:16px 18px 0}#home h1{font-size:30px;white-space:nowrap}#hDay{font-weight:600;font-size:15px;text-align:right}
 #hStage{position:relative;height:min(69vw,42dvh);min-height:236px;margin-top:10px}
 #hText{position:absolute;z-index:1;left:18px;top:50%;transform:translateY(-54%);pointer-events:none}#hTop{font:400 27px/1 var(--loud)}#hNum{font:700 min(37vw,168px)/.8 var(--loud);color:var(--hot);margin:8px 0 10px;letter-spacing:-.02em;text-shadow:0 5px 0 var(--deep)}#hSub{font-weight:600;font-size:18px}
