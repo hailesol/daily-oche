@@ -70,9 +70,11 @@
 </section>
 
 <section id="table" class="page" hidden>
-  <h2 id="boardHead">Today</h2>
+  <h2 id="boardHead">Daily ten</h2>
   <div id="tabs" role="group" aria-label="Choose a leaderboard"></div>
-  <div id="view" role="group" aria-label="Period" hidden><button data-w="today">Today</button><button data-w="week">This week</button></div>
+  <div id="view" role="group" aria-label="Period" hidden><button data-w="today">By day</button><button data-w="week">By week</button></div>
+  <div id="flick"><button id="dPrev" aria-label="Earlier"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><p id="dName" role="status">Today</p><button id="dNext" aria-label="Later" disabled><svg viewBox="0 0 24 24"><path d="M9 4l8 8-8 8"/></svg></button></div>
+  <button class="quiet" id="dNow" hidden>Back to today</button>
   <button id="only" class="switch" role="switch" aria-checked="false"><span>Confirmed scores only</span><i aria-hidden="true"></i></button>
   <ol id="rows"></ol><p id="note" role="status"></p>
   <div id="tools" hidden><p id="points"></p><div class="pair"><button class="go" id="invite">Invite mates</button><button id="leave">Leave league</button></div></div>

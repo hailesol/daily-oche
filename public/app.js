@@ -69,7 +69,7 @@ function slide(fn,from,to){ // deeper screens push in from the right, going back
 function go(v){
   if(v!=='play'&&S?.past&&today){({S,at}=today);linkedAt=0;msg=entry='';refresh().then(draw)} // a past challenge is only ever open on the play screen
   const from=view;slide(()=>{view=v;draw();scrollTo(0,0)},from,v);
-  if(!S)return;if(v==='table')boards();if(v==='home')fillHome();if(v==='days')calendar();if(v==='comps'||v==='comp'||v==='games')comps.refresh().then(()=>{if(view==='games')draw()});if(v==='home')comps.refresh().then(comps.homeMatches);if(v==='play'&&!S.done)need()}
+  if(!S)return;if(v==='table'){if(from!=='table')day=null;boards()}if(v==='home')fillHome();if(v==='days')calendar();if(v==='comps'||v==='comp'||v==='games')comps.refresh().then(()=>{if(view==='games')draw()});if(v==='home')comps.refresh().then(comps.homeMatches);if(v==='play'&&!S.done)need()}
 const need=()=>{if(S&&!S.done&&canOut(S.left))shout('r'+S.left)};
 $('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
 function draw(){
@@ -311,29 +311,39 @@ setInterval(async()=>{ // follow the linked camera, and give up after twenty qui
   draw()},3000);
 
 /* ---- leaderboards and private leagues ---- */
-let leagues=[],scope='',week=false,asked=0,only=store.get('daily-oche-only')==='1'; // scope '' is everyone, '+' is the add screen, otherwise a league code
+let leagues=[],scope='',week=false,asked=0,only=store.get('daily-oche-only')==='1',day=null,shownDay=null; // day: an earlier one being looked at, or null for today.
+// scope '' is everyone, '+' is the add screen, otherwise a league code
 function tabs(){
-  $('tabs').replaceChildren(...[{code:'',name:'Everyone'},...leagues,{code:'+',name:'Add a league'}].map(l=>{const b=el('button',l.name);b.setAttribute('aria-pressed',scope===l.code);b.onclick=()=>{if(l.code==='+'&&!S.pro)return openPro('Private leagues come with Pro.');scope=l.code;tabs();$('rows').replaceChildren();$('note').textContent='';boards()};return b}));
+  $('tabs').replaceChildren(...[{code:'',name:'Everyone'},...leagues,{code:'+',name:'Add a league'}].map(l=>{const b=el('button',l.name);b.setAttribute('aria-pressed',scope===l.code);b.onclick=()=>{if(l.code==='+'&&!S.pro)return openPro('Private leagues come with Pro.');scope=l.code;tabs();$('rows').replaceChildren();$('note').textContent='';boards()};return b}));$('flick').hidden=scope==='+';if(scope==='+')$('dNow').hidden=true;
   $('tabs').querySelector('[aria-pressed=true]')?.scrollIntoView({block:'nearest',inline:'center'});
   $('only').hidden=scope==='+';$('only').setAttribute('aria-checked',only);$('add').hidden=scope!=='+';$('tools').hidden=$('view').hidden=!scope||scope==='+';if(scope==='+')$('boardHead').textContent='Private leagues'}
+const weekOf=d=>shift(d,-((new Date(d+'T12:00Z').getUTCDay()+6)%7));
+function flick(d,wk){ // the day or week on show, and whether there's one either side
+  const now=d.now,m=weekOf(d.date),short={day:'numeric',month:'short'},last=shift(now,-1);shownDay={...d,wk};
+  $('dName').textContent=wk?m===weekOf(now)?'This week':m===shift(weekOf(now),-7)?'Last week':`${dayName(m,short)} to ${dayName(shift(m,6),short)}`:d.date===now?'Today':d.date===last?'Yesterday':dayName(d.date);
+  $('dPrev').disabled=wk?m<=weekOf(d.first):d.date<=d.first;$('dNext').disabled=wk?m>=weekOf(now):d.date>=now;$('dNow').hidden=wk?m===weekOf(now):d.date===now;$('dNow').textContent=wk?'Back to this week':'Back to today'}
+function step(n){const d=shownDay;if(!d||$(n<0?'dPrev':'dNext').disabled)return;let to=shift(d.date,n*(d.wk?7:1));if(to<d.first)to=d.first;if(to>=d.now)to=null;day=to;buzz(8);flick({...d,date:to||d.now},d.wk);boards()}
+$('dPrev').onclick=()=>step(-1);$('dNext').onclick=()=>step(1);$('dNow').onclick=()=>{day=null;buzz(8);boards()};
+{let x=0,y=0;$('rows').addEventListener('touchstart',e=>{x=e.touches[0].clientX;y=e.touches[0].clientY},{passive:true});$('rows').addEventListener('touchend',e=>{const t=e.changedTouches[0],dx=t.clientX-x,dy=t.clientY-y;if(x>28&&Math.abs(dx)>60&&Math.abs(dx)>2*Math.abs(dy))step(dx>0?-1:1)})} // swipe the list too, but leave the screen edge to the phone's own back swipe
 async function boards(){
   const mine=++asked,sc=scope;if(sc==='+'||!S)return;
   try{
-    const d=await call((sc?'league?code='+encodeURIComponent(sc):'board?date='+S.date)+(only?'&confirmed=1':''));if(mine!==asked)return;
+    const d=await call((sc?'league?code='+encodeURIComponent(sc):'board?')+(day?'&date='+day:'')+(only?'&confirmed=1':''));if(mine!==asked)return;
     const wk=sc&&week,rows=sc?d[wk?'week':'today']:d.rows;
     for(const b of $('view').children)b.setAttribute('aria-pressed',(b.dataset.w==='week')===week);
-    $('boardHead').textContent=sc?d.name:'Today';
+    $('boardHead').textContent=sc?d.name:'Daily ten';flick(d,!!wk);const old=d.date!==d.now,when=wk?weekOf(d.date)===weekOf(d.now)?'this week':'that week':old?'that day':'today';
     $('rows').replaceChildren(...rows.map(x=>{const idle=!wk&&!x.cleared,li=el('li','',(x.bot?'bot ':'')+(x.me?'me ':'')+(!idle&&x.rank===1&&(!wk||x.points)?'first':'')),who=el('div','','who'),c=el('div','','sc');
       const hid=hidden.includes(x.name);who.append(hid?'Hidden player':x.name);if(!x.me&&!x.bot&&!hid)who.onclick=()=>report(x.name);
       if(x.bot)who.append(el('br'),el('small','Computer','tag'));
       else if(!wk&&x.cleared)who.append(x.photos>=x.cleared?el('small','Confirmed','yes'):el('small',x.photos?`Unconfirmed, ${x.cleared-x.photos} without a photo`:'Unconfirmed, no photos'));
-      if(idle)c.append(el('small','Not started'));
+      if(idle)c.append(el('small',old?"Didn't play":'Not started'));
       else c.append(el('span',wk?x.points:x.darts,'n'),el('small',wk?`${x.points===1?'point':'points'}, ${x.days} ${x.days===1?'day':'days'}`:x.cleared>=N?'darts':`darts, ${x.cleared} of ${N}`));
       if(d.owner&&!x.me&&!wk){const k=el('button','Remove','kick');k.setAttribute('aria-label','Remove '+x.name);k.onclick=async()=>{if(await ask(`Remove ${x.name} from ${d.name}?`,'Remove'))act('league/remove',{code:sc,id:x.id})};c.append(k)}
       li.append(el('span',idle?'–':x.bot?'':x.rank,'n'),who,c);return li}));
     $('points').textContent=sc?(wk?'Each day: 5 points for first, 3 for second, 2 for third, 1 for finishing. Monday to Sunday. ':'')+`League code: ${sc}`:'';
-    $('note').textContent=only&&!rows.length?`No confirmed scores yet ${wk?'this week':'today'}. Photograph every checkout to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players today. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} today. Computer players are there to give you a score to beat. They don't take a place. Tap a name to report it.`:rows.length?'Tap a name to report it.':'Nobody is on the board yet. Check out a leg and you will be.';
+    $('note').textContent=only&&!rows.length?when.startsWith('that')?`No confirmed scores ${when}.`:`No confirmed scores yet ${when}. Photograph every checkout to be the first.`:sc?(!only&&rows.length<2?"It's just you so far. Send your mates the invite.":''):d.players>100?`${d.players} players ${when}. Showing the top 100.`:rows.some(x=>x.bot)?`${d.players} ${d.players===1?'player':'players'} ${when}. Computer players are there to give you a score to beat. They don't take a place. Tap a name to report it.`:rows.length?'Tap a name to report it.':old?'Nobody played that day.':'Nobody is on the board yet. Check out a leg and you will be.';
   }catch(e){if(mine!==asked)return;
+    if(e.status===400&&day){day=null;return boards()}
     if(e.status===404&&sc){scope='';await loadLeagues();return boards()}
     if(e.status===410){await refresh();draw();return}
     $('note').textContent=e.message}}
@@ -386,7 +396,7 @@ async function fillHome(){
   const m=S.date.slice(0,7),months=[m,...(+S.date.slice(8)<15?[shift(m+'-01',-1).slice(0,7)]:[])];
   const [b,...ds]=await Promise.all([call('board?date='+S.date).catch(()=>null),...months.map(x=>call('days?month='+x).catch(()=>null))]);
   if(b)homeBoard=b;for(const d of ds)for(const x of d?.days||[])plays[x.date]=x;if(S&&!S.past&&view==='home'&&!editing)drawHome();reminders()}
-$('hMain').onclick=()=>S.done?playPast():go('play');$('hResult').onclick=()=>go('play');$('hTable').onclick=()=>{scope='';tabs();go('table')};$('hAll').onclick=()=>go('days');$('back').onclick=()=>go(S.past?'days':'home');$('overMore').onclick=()=>S.past?playPast():go('days');
+$('hMain').onclick=()=>S.done?playPast():go('play');$('hResult').onclick=()=>go('play');$('hTable').onclick=()=>{scope='';day=null;tabs();go('table')};$('hAll').onclick=()=>go('days');$('back').onclick=()=>go(S.past?'days':'home');$('overMore').onclick=()=>S.past?playPast():go('days');
 
 /* ---- past challenges ---- */
 let month='',cal=null;

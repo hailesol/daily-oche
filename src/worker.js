@@ -169,6 +169,11 @@ function openDate(asked, now, past) { // today, yesterday for a short while afte
   if (asked === addDays(t, -1) && sinceMidnight(now) < GRACE) return { date: asked, late: true };
   throw new Fail(410, 'That day has closed.');
 }
+function boardDate(asked, now, first) { // leaderboards stay open to look back at, as far as the first day scores counted
+  const t = dateAt(now); if (!asked) return t;
+  if (!/^\d{4}-\d\d-\d\d$/.test(asked) || Number.isNaN(utc(asked)) || addDays(asked, 0) !== asked || asked < first || asked > t) throw new Fail(400, "There's no leaderboard for that day.");
+  return asked;
+}
 const needPro = text => new Fail(402, text);
 const usedFree = async (env, id, now) => (await env.DB.prepare('SELECT COUNT(*) n FROM games WHERE player = ? AND began = ?').bind(id, dateAt(now)).first()).n;
 const getPlay = (env, id, date) => env.DB.prepare('SELECT * FROM games WHERE player = ? AND date = ?').bind(id, date).first();
@@ -259,7 +264,7 @@ function checkMarks({ marks, auto }, score, darts) {
 /* ---------- leaderboards ---------- */
 const ranked = (rows, key) => { let rank = 0; return rows.map((x, i) => { if (!i || key(x) !== key(rows[i - 1])) rank = i + 1; return { rank, ...x }; }); };
 const TRUE_ONLY = ' AND y.photos >= y.cleared'; // confirmed: every checkout was checked from a photo
-async function world(env, meta, p, date, confirmed) {
+async function world(env, meta, p, date, confirmed, now) {
   const only = confirmed ? TRUE_ONLY : '';
   const rows = (await env.DB.prepare('SELECT p.id, p.name, y.cleared, y.darts, y.photos FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND y.began IS NULL AND p.banned = 0' + only + ' ORDER BY y.cleared DESC, y.darts, p.fold LIMIT 100').bind(date).all()).results;
   const { n } = await env.DB.prepare('SELECT COUNT(*) n FROM games y JOIN players p ON p.id = y.player WHERE y.date = ? AND y.cleared > 0 AND y.began IS NULL AND p.banned = 0' + only).bind(date).first();
@@ -275,15 +280,15 @@ async function world(env, meta, p, date, confirmed) {
     out.push(...await bots(meta.seed, date));
     out.sort((a, b) => b.cleared - a.cleared || a.darts - b.darts || !!a.bot - !!b.bot);
   }
-  return { players: n, rows: out };
+  return { players: n, rows: out, date, now, first: meta.launch };
 }
-async function league(env, p, code, now, confirmed) {
+async function league(env, meta, p, code, now, confirmed, asked) {
   const L = await env.DB.prepare('SELECT l.* FROM leagues l JOIN members m ON m.league = l.code WHERE l.code = ? AND m.player = ?').bind(code, p.id).first();
   if (!L) throw new Fail(404, "You're not in that league.");
-  const today = dateAt(now), monday = addDays(today, -((new Date(utc(today)).getUTCDay() + 6) % 7));
+  const made = dateAt(L.created), first = made > meta.launch ? made : meta.launch, now_ = dateAt(now), today = boardDate(asked, now, first), monday = addDays(today, -((new Date(utc(today)).getUTCDay() + 6) % 7)), sunday = addDays(monday, 6), end = sunday < now_ ? sunday : now_;
   const [mem, plays] = (await env.DB.batch([
     env.DB.prepare('SELECT p.id, p.name FROM members m JOIN players p ON p.id = m.player WHERE m.league = ? ORDER BY p.fold').bind(code),
-    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM games y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ? AND y.began IS NULL' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, today),
+    env.DB.prepare('SELECT y.player, y.date, y.cleared, y.darts, y.done, y.photos FROM games y JOIN members m ON m.player = y.player WHERE m.league = ? AND y.date BETWEEN ? AND ? AND y.began IS NULL' + (confirmed ? TRUE_ONLY : '')).bind(code, monday, end),
   ])).map(r => r.results);
   const by = Object.fromEntries(mem.map(m => [m.id, { id: m.id, name: m.name, me: m.id === p.id, points: 0, days: 0, cleared: 0, darts: 0, photos: 0 }]));
   const days = {};
@@ -295,7 +300,7 @@ async function league(env, p, code, now, confirmed) {
     for (const y of ranked(d.sort((a, b) => a.darts - b.darts), x => x.darts)) { by[y.player].points += [5, 3, 2][y.rank - 1] ?? 1; by[y.player].days++; }
   const all = Object.values(by), mine = L.owner === p.id, seen = x => !confirmed || x.cleared > 0, scored = x => !confirmed || x.days > 0;
   return {
-    code, name: L.name, owner: mine, members: all.length,
+    code, name: L.name, owner: mine, members: all.length, date: today, now: now_, first,
     today: ranked(all.filter(seen).sort((a, b) => b.cleared - a.cleared || a.darts - b.darts), x => x.cleared + '/' + x.darts),
     week: ranked(all.filter(scored).sort((a, b) => b.points - a.points || b.days - a.days), x => x.points + '/' + x.days),
   };
@@ -416,7 +421,7 @@ async function api(req, env, url) {
     }
     case 'POST visit': return visit(env, meta, await who(req, env), body, now, false);
     case 'POST undo': return visit(env, meta, await who(req, env), body, now, true);
-    case 'GET board': return world(env, meta, await who(req, env, false), openDate(url.searchParams.get('date'), now).date, confirmed);
+    case 'GET board': return world(env, meta, await who(req, env, false), boardDate(url.searchParams.get('date'), now, meta.launch), confirmed, dateAt(now));
     case 'POST pair': {
       const p = await who(req, env), abc = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789', c = [...crypto.getRandomValues(new Uint8Array(8))].map(x => abc[x % abc.length]).join('');
       await env.DB.batch([
@@ -455,7 +460,7 @@ async function api(req, env, url) {
       return { code: c, ...got };
     }
     case 'GET leagues': return { leagues: await mine(env, await who(req, env)) };
-    case 'GET league': return league(env, await member(req, env), code, now, confirmed);
+    case 'GET league': return league(env, meta, await member(req, env), code, now, confirmed, url.searchParams.get('date'));
     case 'POST league/new': {
       const p = await member(req, env), name = clean(body.name, 24);
       if (name.length < 2) throw new Fail(400, 'Give the league a name of 2 to 24 characters.');
