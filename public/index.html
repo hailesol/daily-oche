@@ -9,9 +9,9 @@
 <link rel="icon" href="icon-192.png">
 <link rel="preload" href="fonts/passion-one-latin-400-normal.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="style.css"></head>
-<body data-view="play">
+<body class="app" data-view="play">
 
-<main>
+<main id="main">
 <div id="boot" aria-hidden="true"><div id="bootBoard"></div><p>The Oche</p></div>
 <section id="start" hidden>
   <div class="pitch">
@@ -47,13 +47,14 @@
 </section>
 
 <section id="game" hidden aria-label="The game">
-  <header><button id="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg><span id="day"></span></button><button id="autoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.500h4l1.500-2.500h7L17 7.500h4v12H3z"/><circle cx="12" cy="13" r="3.600"/></svg><span id="autoLabel">Auto-score</span></button><span id="thrown"></span></header>
+  <header><button id="back" aria-label="Back to home"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg><span id="day"></span></button><button id="autoBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7.500h4l1.500-2.500h7L17 7.500h4v12H3z"/><circle cx="12" cy="13" r="3.600"/></svg><span id="autoLabel">Auto-score</span></button><button id="micBtn" aria-label="Say your scores" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="3" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V22"/></svg></button><span id="thrown"></span></header>
   <ol id="strip" aria-label="Darts used in each leg"></ol>
   <div id="stage">
     <div id="aim"><p id="roundNo"></p><p id="target"></p><ul id="route" aria-label="Suggested finish"></ul></div>
     <div id="board"></div>
   </div>
   <div id="pad">
+    <p class="ear" id="gameEar" role="status" hidden></p>
     <div id="read"><p id="msg" role="status"></p><button class="quiet" id="undo" hidden>Undo</button><output id="entry"></output></div>
     <button id="gotit"></button>
     <div id="keys"></div>
@@ -153,7 +154,8 @@
 </section>
 
 <section id="local" hidden>
-  <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locCam" aria-label="Auto-score with a camera" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.600"/></svg></button><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button class="quiet" id="locUndo">Undo</button></div></header>
+  <header><button id="locBack" aria-label="Back to games"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4l-8 8 8 8"/></svg></button><p id="locTitle"></p><div><button id="locCam" aria-label="Auto-score with a camera" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h4l2-3h6l2 3h4v11H3z"/><circle cx="12" cy="13" r="3.600"/></svg></button><button id="locMic" aria-label="Say your scores" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8.500" y="3" width="7" height="12" rx="3.500"/><path d="M5 11.500a7 7 0 0 0 14 0M12 18.500V22"/></svg></button><button id="locRef" aria-label="Referee" aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L13 19V5L7.500 9.500z"/><path class="wave" d="M16.500 9a4.500 4.500 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/><path class="mute" d="M17 9.500l5 5M22 9.500l-5 5"/></svg></button><button id="locUndo" aria-label="Undo"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 4L3.500 8.500 8 13M4 8.500h9.500a6 6 0 0 1 0 12H8"/></svg></button></div></header>
+  <p class="ear" id="locEar" role="status" hidden></p>
   <div id="lobAway" role="status" hidden><p id="lobAwaySay"></p><button id="lobSkip"></button></div>
   <div id="toss" hidden><p id="tossWho"></p><p id="tossSay" role="status"></p>
     <div id="tossPick"><p id="tossNames"></p><button class="go" id="doCoin">Flip a coin</button><button id="doBull">Throw for the bull</button></div>

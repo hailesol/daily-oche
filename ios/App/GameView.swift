@@ -33,6 +33,12 @@ final class GameController: UIViewController, WKUIDelegate, WKNavigationDelegate
         bridge.watchPurchases { [weak self] receipt in
             self?.web.callAsyncJavaScript("window.ocheBought?.(receipt)", arguments: ["receipt": receipt], in: nil, in: .page)
         }
+        bridge.ears.heard = { [weak self] text, final in
+            self?.web.callAsyncJavaScript("window.ocheHeard?.(text, final)", arguments: ["text": text, "final": final], in: nil, in: .page)
+        }
+        bridge.ears.failed = { [weak self] why in
+            self?.web.callAsyncJavaScript("window.ocheDeaf?.(why)", arguments: ["why": why], in: nil, in: .page)
+        }
         #if DEBUG
         SelfTest.runIfAsked(web)
         #endif

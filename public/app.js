@@ -1,7 +1,8 @@
 import {ORDER,RINGS,HALF,bed,finish,fewest,fitsOut,isDouble} from './rules.js';
 import {look,warmUp,choose,flatten} from './spot.js';
 import {watch} from './watch.js';
-import {call as shout,hush,calling,setCalling} from './ref.js';
+import {call as shout,hush,calling,setCalling,revive} from './ref.js';
+import {listener} from './listen.js';
 import {localGames} from './local.js';
 import {lobbies} from './lobby.js';
 import {competitions} from './comps.js';
@@ -68,10 +69,11 @@ function slide(fn,from,to){ // deeper screens push in from the right, going back
   document.documentElement.dataset.move=b>a?'in':b<a?'back':'tab';const t=document.startViewTransition(fn);t.ready.catch(()=>{});t.finished.catch(()=>{}).then(()=>delete document.documentElement.dataset.move)}
 function go(v){
   if(v!=='play'&&S?.past&&today){({S,at}=today);linkedAt=0;msg=entry='';refresh().then(draw)} // a past challenge is only ever open on the play screen
-  const from=view;slide(()=>{view=v;draw();scrollTo(0,0)},from,v);
+  const from=view;slide(()=>{view=v;draw();$('main').scrollTo(0,0)},from,v);
+  if(v!=='play'&&v!=='local')mic.stop();
   if(!S)return;if(v==='table'){if(from!=='table')day=null;boards()}if(v==='home')fillHome();if(v==='days')calendar();if(v==='comps'||v==='comp'||v==='games')comps.refresh().then(()=>{if(view==='games')draw()});if(v==='home')comps.refresh().then(comps.homeMatches);if(v==='play'&&!S.done)need()}
 const need=()=>{if(S&&!S.done&&canOut(S.left))shout('r'+S.left)};
-$('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
+$('nav').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);if(view===b.dataset.v)$('main').scrollTo({top:0,behavior:'smooth'});else go(b.dataset.v)}};
 function draw(){
   if(lensCode!==null)return;
   const on=!!S&&!editing,fin=on&&S.done,p=on&&view==='play';
@@ -137,6 +139,14 @@ function press(k){if(k==='Enter')return enter();msg='';
   if(k==='Backspace')entry=entry.slice(0,-1);else if(entry.length<3)entry=entry==='0'?k:entry+k;
   draw()}
 $('keys').innerHTML=$('x-keys').innerHTML=['1','2','3','4','5','6','7','8','9','Backspace','0','Enter'].map(k=>`<button type="button" data-k="${k}" ${k==='Enter'?'class="go"':''} ${k==='Backspace'?'aria-label="Delete digit"':''}>${k==='Backspace'?'Del':k}</button>`).join('');
+// scoring by voice, in today's ten and in every other game
+const mic=listener({toast,heard:(w,t)=>view==='local'?local.voice(w,t):view==='play'?said(w):false,show(on,text){for(const k of ['locMic','micBtn'])$(k).setAttribute('aria-pressed',on);for(const k of ['locEar','gameEar']){$(k).hidden=!on;$(k).textContent=text?`“${text}”`:'Listening. Just say your score.'}}});
+$('micBtn').onclick=()=>{buzz(8);mic.toggle()};
+function said(w){if(!S||S.done||busy||document.querySelector('dialog[open]')||!$('cheer').hidden)return false;
+  if(w.t==='undo'){if($('undo').hidden)return false;$('undo').click();return true}
+  if(w.t==='out'){if(!fewest(S.left))return false;openShot(S.left);return true}
+  if(w.t==='bust'){const n=S.left;send('visit',{score:n},()=>`Bust. Back to ${n}.`).then(ok=>{draw();if(ok){shout('bust',canOut(S.left)?'r'+S.left:null);shake()}});return true}
+  if(w.t!=='score')return false;entry=String(w.n);enter();return true}
 $('keys').onclick=e=>{const b=e.target.closest('button');if(b){buzz(8);press(b.dataset.k)}};
 $('gotit').onclick=()=>{if(!busy&&fewest(S.left))openShot(S.left)};
 addEventListener('keydown',e=>{if(view==='local'&&!document.querySelector('dialog[open]')&&!(e.target.closest('button')&&e.key==='Enter')&&(/^[0-9]$/.test(e.key)||e.key==='Backspace'||e.key==='Enter')&&!e.metaKey&&!e.ctrlKey&&local.press(e.key))return e.preventDefault();if(!S||editing||view!=='play'||S.done||!$('cheer').hidden||document.querySelector('dialog[open]')||e.ctrlKey||e.metaKey||e.altKey||e.target.closest('input')||e.target.closest('button')&&e.key==='Enter')return;
@@ -373,7 +383,7 @@ function showLeg(){const l=S.legs[S.done?leg%N:S.cleared],n=S.done?l.start:S.lef
   const way=finish(n);$('hBoard').innerHTML=litBoard(way||[]);
   $('hCap').textContent=S.done?`Leg ${leg%N+1}: ${n} in ${l.darts} ${l.darts===1?'dart':'darts'}`:way?`Try ${way.map(plain).join(', ')}`:'Score first to leave a finish'}
 $('hBoard').onclick=()=>{if(S.done){leg++;showLeg()}else go('play')};
-setInterval(()=>{if(S?.done&&view==='home'&&!document.hidden&&!still.matches&&!document.querySelector('dialog[open]')&&scrollY<innerHeight){leg++;showLeg()}},4200);
+setInterval(()=>{if(S?.done&&view==='home'&&!document.hidden&&!still.matches&&!document.querySelector('dialog[open]')&&$('main').scrollTop<innerHeight){leg++;showLeg()}},4200);
 function tick(){if(!S||view!=='home'||editing)return;const s=Math.ceil(left('next')/1000),z=n=>String(n).padStart(2,'0');$('hNext').textContent=`Next ten in ${z(s/3600|0)}:${z((s/60|0)%60)}:${z(s%60)}`}
 setInterval(tick,1000);
 function drawHome(){
@@ -401,7 +411,7 @@ $('hMain').onclick=()=>S.done?playPast():go('play');$('hResult').onclick=()=>go(
 /* ---- past challenges ---- */
 let month='',cal=null;
 async function openPast(d){if(busy)return;busy=true;
-  try{const x=await call('state?past=1&date='+d);msg=entry='';linkedAt=0;take(x);view='play';draw();scrollTo(0,0)}
+  try{const x=await call('state?past=1&date='+d);msg=entry='';linkedAt=0;take(x);view='play';draw();$('main').scrollTo(0,0)}
   catch(e){if(e.status===402)openPro(e.message);else toast(e.message,4000)}busy=false}
 function playPast(){const t=S.today,l=[];for(let i=1;i<400;i++){const d=shift(t,-i);if(cal&&d<cal.first||d<'2026-01-01')break;if(!plays[d]?.done)l.push(d)}
   if(!l.length)return toast("You've played every one. Come back tomorrow.");openPast(l[0])}
@@ -448,7 +458,7 @@ function form(m){mode=m;const x=MODES[m],pw=m!=='rename';editing=m==='rename'||m
   $('which').hidden=editing||m==='reset';for(const b of $('which').children)b.setAttribute('aria-pressed',b.dataset.m===m);
   $('nameRow').hidden=m==='secure';$('nick').required=m!=='secure';$('codeRow').hidden=m!=='reset';$('recover').required=m==='reset';$('passRow').hidden=!pw;$('agreeRow').hidden=m!=='join';$('agree').required=m==='join';$('pass').required=pw;$('pass').minLength=m==='login'?1:8;
   $('pass').autocomplete=m==='login'?'current-password':'new-password';$('pass').value='';$('passLabel').textContent=x.pass||'';$('play').textContent=x.go;$('formHint').hidden=!x.hint;$('formHint').textContent=x.hint||'';
-  $('forgot').hidden=m!=='login';$('nameBack').hidden=!editing&&m!=='reset';$('pitch').hidden=m!=='join';$('nameMsg').textContent='';if(editing)$('nick').value=S.name;draw();if(editing)scrollTo(0,0)}
+  $('forgot').hidden=m!=='login';$('nameBack').hidden=!editing&&m!=='reset';$('pitch').hidden=m!=='join';$('nameMsg').textContent='';if(editing)$('nick').value=S.name;draw();if(editing)$('main').scrollTo(0,0)}
 $('which').onclick=e=>{const m=e.target.dataset.m;if(m)form(m)};
 $('forgot').onclick=()=>form('reset');$('rename').onclick=()=>form('rename');$('setPass').onclick=()=>form('secure');$('nameBack').onclick=()=>{form(S?'join':'login');editing=false;draw()};
 $('peek').onclick=()=>{const on=$('pass').type==='password';$('pass').type=on?'text':'password';$('peek').textContent=on?'Hide':'Show';$('peek').setAttribute('aria-pressed',on)};
@@ -463,7 +473,7 @@ $('nameForm').onsubmit=async e=>{e.preventDefault();if($('play').disabled)return
       d=await call({join:'join',login:'login',reset:'reset',secure:'password'}[m],{name,key,salt,...(m==='join'?{agree:$('agree').checked}:{}),...(m==='reset'?{recovery:$('recover').value}:{}),...(S?{date:S.date}:{})});
       try{localStorage.removeItem(KEY)}catch{}delete mem[KEY]}
     const code=d.recovery;delete d.recovery;take(d);editing=false;$('pass').value=$('recover').value='';if($('pass').type==='text')$('peek').click();if(m==='rename')toast('Name saved');
-    if(code)await keepCode(code);msg='';entry='';if(m==='join'||m==='login'||m==='reset')view='home';draw();scrollTo(0,0);if(view==='home')fillHome();setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards();joinLobby()}
+    if(code)await keepCode(code);msg='';entry='';if(m==='join'||m==='login'||m==='reset')view='home';draw();$('main').scrollTo(0,0);if(view==='home')fillHome();setTimeout(warmUp,1500);await loadLeagues();await joinInvite();boards();joinLobby()}
   catch(x){say(x.message);if(m==='join'&&/taken/.test(x.message)&&/log in/.test(x.message)){form('login');say('That name already has an account. If it is yours, enter your password.')}}
   $('play').disabled=false;$('play').textContent=MODES[mode].go};
 $('erase').onclick=()=>{$('gonePass').hidden=!S.secure;$('gonePw').required=S.secure;$('gonePw').value='';$('goneMsg').textContent='';$('gone').showModal()};$('goneNo').onclick=()=>$('gone').close();
@@ -475,7 +485,7 @@ $('logout').onclick=async()=>{if(!await ask(S.secure?'Log out on this device?':"
 $('tile-day').onclick=()=>go(S?'play':'home');$('tile-past').onclick=()=>go(S?'days':'home');$('hGames').onclick=()=>go('games');$('hLocal').onclick=e=>{const b=e.target.closest('button');if(b)$('tile-'+b.dataset.k).click()};$('guest').onclick=()=>go('games');$('tile-comps').onclick=$('hComps').onclick=()=>{buzz(8);go('comps')};$('tile-lobby').onclick=$('hLobby').onclick=()=>{buzz(8);go(lobby.live()?'local':'lobby')};$('setBack').onclick=$('daysBack').onclick=$('lobBack').onclick=()=>{buzz(8);go('games')};$('refOn').onclick=()=>{setCalling(!calling());draw()};
 const shareIt=()=>{const sq=l=>l.darts<=6?'🟩':l.darts<=15?'🟨':'🟥';share(`The Oche, ${titled().replace('Day','day')}: ${spent()} darts\n${S.legs.map(sq).join('')}`,SITE)};$('share').onclick=$('hShare').onclick=shareIt;
 
-const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view,isPro:()=>proNow(),openPro:w=>openPro(w),api:call,site:SITE,openFix,photo});
+const local=localGames({$,el,board,litBoard,buzz,ask,share,toast,go,store,myName:()=>S?.name,view:()=>view,isPro:()=>proNow(),openPro:w=>openPro(w),api:call,site:SITE,openFix,photo,mic});
 const proNow=()=>S?!!S.pro:store.get('oche-pro')==='1'&&store.get('daily-oche-been')==='1'; // offline, go by what the server last said
 const lobby=lobbies({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,local:()=>local,isPro:()=>proNow(),openPro:w=>openPro(w),toComp:c=>comps.open(c)});
 const comps=competitions({$,el,call,go,ask,share,toast,buzz,site:SITE,view:()=>view,loggedIn:()=>!!S,isPro:()=>proNow(),openPro:w=>openPro(w),lobby:()=>lobby});

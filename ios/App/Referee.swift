@@ -7,14 +7,19 @@ final class Referee: NSObject, AVAudioPlayerDelegate {
     private var waiting: [AVAudioPlayer] = []
     private var now: AVAudioPlayer?
 
-    func call(_ ids: [String]) {
+    /// Gives back how long the calls will take.
+    @discardableResult
+    func call(_ ids: [String]) -> Double {
+        if ids.isEmpty, now == nil { return 0 } // nothing to stop, and the microphone may be in use
         now?.stop(); now = nil
         waiting = ids.compactMap(clip)
-        guard !waiting.isEmpty else { return quiet() }
+        guard !waiting.isEmpty else { quiet(); return 0 }
+        let length = waiting.reduce(0) { $0 + $1.duration }
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true)
         next()
+        return length
     }
 
     private func clip(_ id: String) -> AVAudioPlayer? {

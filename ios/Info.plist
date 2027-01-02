@@ -14,6 +14,8 @@
 <key>LSApplicationCategoryType</key><string>public.app-category.sports</string>
 <key>LSRequiresIPhoneOS</key><true/>
 <key>NSCameraUsageDescription</key><string>The camera looks at your dartboard to check your checkouts and keep score. Pictures never leave your phone.</string>
+<key>NSMicrophoneUsageDescription</key><string>Say your score instead of typing it. The microphone is only on while you have voice scoring switched on.</string>
+<key>NSSpeechRecognitionUsageDescription</key><string>Turns the score you say into a number. The game never records or keeps what you say.</string>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 <key>UILaunchScreen</key><dict><key>UIColorName</key><string>Launch</string></dict>
 <key>UIStatusBarStyle</key><string>UIStatusBarStyleLightContent</string>

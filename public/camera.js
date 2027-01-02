@@ -24,7 +24,7 @@ function line(site, code, key, on) {
   return { send: m => ws?.readyState === 1 && (ws.send(JSON.stringify(m)), true), end: () => { gone = true; clearTimeout(t); clearInterval(beat); ws?.close(); } };
 }
 
-export function cameras({ $, el, call, share, toast, buzz, say, site, openFix, game }) {
+export function cameras({ $, el, call, share, toast, buzz, say, site, openFix, game, quiet = () => {} }) {
   let mode = null, eye = null, far = null, inBoard = null, order = [], peak = null, scored = false, off = 0, last = null, ghosts = [], ghostT = 0, busy = false, loose = false, farOn = false, done = { darts: [], at: 0 }, url = '', shown = '', seesBoard = false;
   const names = l => l.map(m => bed(...m)[0]), status = t => { $('eyeMsg').textContent = t; show(); };
   function show() { const s = { t: 'show', ...game.screen(), msg: $('eyeMsg').textContent }, k = JSON.stringify(s); if (far && k !== shown && k.length < 780) { if (far.send(s)) shown = k; } }
@@ -88,7 +88,7 @@ export function cameras({ $, el, call, share, toast, buzz, say, site, openFix, g
         else if (d.t === 'board' && Array.isArray(d.darts)) seen({ darts: d.darts.slice(0, 3).filter(m => Array.isArray(m) && m.length === 2 && m.every(Number.isFinite)), sure: d.sure === true, change: +d.change || 0 }); else if (on[d.t] && d.t !== 'board') on[d.t](); }); draw(); status('Waiting for the linked camera.');
     } catch (e) { $('eyeWait').textContent = e.message || "Couldn't make a code. Try again."; }
   }
-  function ask() { if (mode) { stop(); return toast('Camera off', 1500); } $('eyeChoose').hidden = false; $('eyePair').hidden = true; $('eyeAsk').showModal(); }
+  function ask() { quiet(); if (mode) { stop(); return toast('Camera off', 1500); } $('eyeChoose').hidden = false; $('eyePair').hidden = true; $('eyeAsk').showModal(); }
   $('locCam').onclick = () => { buzz(8); ask(); }; $('eyeHere').onclick = () => { $('eyeAsk').close('here'); here(); }; $('eyeThere').onclick = there; $('eyeNo').onclick = () => $('eyeAsk').close(); $('eyeSend').onclick = () => share('Open this on the device that will watch the board', url);
   $('eyeAsk').addEventListener('close', () => { if (mode === 'far' && !farOn) stop(); });
   $('eyePick').onchange = e => here(e.target.value); $('eyeFix').onclick = fix; $('eyeMiss').onclick = miss; $('eyeStop').onclick = () => { stop(); toast('Camera off', 1500); };

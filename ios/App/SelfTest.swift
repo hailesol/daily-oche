@@ -25,7 +25,7 @@ enum SelfTest {
             try { out.price = await window.webkit.messageHandlers.oche.postMessage({ what: 'price' }); } catch (e) { out.price = String(e); }
             try { out.buzz = await window.webkit.messageHandlers.oche.postMessage({ what: 'buzz', hard: 1 }); } catch (e) { out.buzz = String(e); }
             try { out.referee = await window.webkit.messageHandlers.oche.postMessage({ what: 'call', ids: ['180'] }); } catch (e) { out.referee = String(e); }
-            document.getElementById('guest').click(); await new Promise(r => setTimeout(r, 1500)); out.games = document.body.dataset.view; out.slides = !!document.startViewTransition;
+            document.getElementById('guest').click(); await new Promise(r => setTimeout(r, 1500)); out.games = document.body.dataset.view; out.slides = !!document.startViewTransition; const mn = document.getElementById('main'); mn.scrollTo(0, 400); await new Promise(r => setTimeout(r, 300)); out.scrolled = mn.scrollTop; out.page = scrollY; out.bar = Math.round(innerHeight - document.getElementById('nav').getBoundingClientRect().bottom);
             out.fonts = [...document.fonts].filter(f => f.status === 'loaded').length;
             return JSON.stringify(out);
             """

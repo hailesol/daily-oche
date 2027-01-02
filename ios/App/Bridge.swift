@@ -11,6 +11,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
     private weak var owner: UIViewController?
     private var watcher: Task<Void, Never>?
     private let referee = Referee()
+    let ears = Ears()
 
     init(owner: UIViewController) { self.owner = owner }
     deinit { watcher?.cancel() }
@@ -39,8 +40,11 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             else { UIImpactFeedbackGenerator(style: hard == 1 ? .medium : .light).impactOccurred() }
             return [:]
         case "call":
-            referee.call(ask["ids"] as? [String] ?? [])
-            return [:]
+            return ["seconds": referee.call(ask["ids"] as? [String] ?? [])]
+        case "listen":
+            guard ask["on"] as? Bool == true else { ears.stop(); return ["ok": true] }
+            if let why = await ears.start() { return ["ok": false, "why": why] }
+            return ["ok": true]
         case "share":
             guard let text = ask["text"] as? String, let owner else { return [:] }
             let sheet = UIActivityViewController(activityItems: [text], applicationActivities: nil)

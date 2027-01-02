@@ -7,7 +7,7 @@ import { call, hush, calling, setCalling } from './ref.js';
 import { cameras } from './camera.js';
 import { tossScreen } from './toss.js';
 
-export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view, isPro, openPro, api, site, openFix, photo }) {
+export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go, store, myName, view, isPro, openPro, api, site, openFix, photo, mic }) {
   let set = null, thrown = [], g = null, entry = '', note = '', plan = null, lock = null, botT = 0, net = null, tossing = null, tossT = 0, turnKey = '', said = false, lastIn = null; // net: the live lobby this game belongs to
   const isBot = i => set.bots?.[i] !== undefined && set.bots[i] !== null, mineNow = () => net ? net.me >= 0 && (set.kind === 'ten' ? !g.players[net.me].done && !g.players[net.me].out : g.turn === net.me) : !isBot(g.turn), shown = () => set.kind === 'ten' && net && net.me >= 0 ? net.me : g.turn;
   const LINE = ['501', 'ten']; // the two that use the keypad
@@ -112,7 +112,7 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   function turned() { const k = tossing ? ['t', tossing.how, tossing.can, tossing.round, tossing.won].join() : g ? [net?.leg, net?.phase, thrown.length, g.turn, g.winner].join() : ''; if (k !== turnKey) { turnKey = k; cam.turn(); } }
 
   /* ---- what a camera's darts mean in each game ---- */
-  const cam = cameras({ $, el, call: api, share, toast, buzz, say: call, site, openFix, game: {
+  const cam = cameras({ $, el, call: api, share, toast, buzz, say: call, site, openFix, quiet: () => mic.stop(), game: {
     mode: () => tossing ? tossing.how === 'bull' && tossing.can >= 0 ? 'each' : null : !g || g.winner !== null || net && net.phase !== 'play' || !mineNow() ? null : 'visit',
     tossing: () => !!tossing, over: () => !tossing && (!g || g.winner !== null), dart: m => tossing?.live ? net.bull(m) : bullAt(m, tossing?.can ?? -1),
     waiting: () => tossing ? tossing.how ? 'Hold on…' : 'First, who starts?' : !g || g.winner !== null ? 'That leg is over.' : !net && isBot(g.turn) ? 'The computer is throwing.' : `Waiting for ${g.players[g.turn].name}.`,
@@ -143,10 +143,10 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     for (let i = 0; i < off; i++) put(set.kind === 'clock' ? { m: 0 } : { p: -1 }); const full = q.turn !== me || q.winner !== null || list.length >= room; if (fill) while (put(set.kind === 'clock' ? { m: 0 } : { p: -1 })); return { list, q, full, last };
   }
   async function leave() {
-    if (net) return net.leave(); if (tossing) { cam.stop(); clearTimeout(tossT); tossing = null; tosses.off(); lock?.release?.(); lock = null; return go('games'); }
+    if (net) return net.leave(); if (tossing) { cam.stop(); mic.stop(); clearTimeout(tossT); tossing = null; tosses.off(); lock?.release?.(); lock = null; return go('games'); }
     const going = g && g.winner === null && thrown.length;
     if (going && !isPro() && !await ask("End this game? You won't be able to come back to it. With Pro, it waits in Current games.", 'End game', 'Keep playing')) return;
-    clearTimeout(botT); cam.stop(); lock?.release?.(); lock = null; hush(); store.set('oche-now', 'null'); if (going && isPro()) toast('Kept in Current games'); go('games');
+    clearTimeout(botT); cam.stop(); mic.stop(); lock?.release?.(); lock = null; hush(); store.set('oche-now', 'null'); if (going && isPro()) toast('Kept in Current games'); go('games');
   }
   function botSoon(wait) { // the computer takes its turn after a breath, so you can follow it
     clearTimeout(botT); if (net || !g || g.winner !== null || !isBot(g.turn)) return;
@@ -187,6 +187,22 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
     }
     if (view() === 'local') draw();
   }
+  $('locMic').onclick = () => { if (cam.on()) { cam.stop(); draw(); } buzz(8); mic.toggle(); };
+  function voice(w, text) { // something said out loud. True once it's been used
+    if (view() !== 'local' || tossing || !g) return false; const open = document.querySelector('dialog[open]');
+    if (open) { if (open !== $('out')) return false; const b = w.t === 'bust' ? 'bust' : w.t === 'score' && [1, 2, 3].includes(w.n) ? String(w.n) : null, el = b && [...open.querySelectorAll('button')].find(x => (b === 'bust' ? x.id === 'outBust' : x.dataset.n === b)); if (!el || el.disabled) return false; el.click(); return true; }
+    if (w.t === 'undo') { if ($('locUndo').disabled && g.winner === null) return false; undo(); return true; }
+    if (g.winner !== null || net && net.phase !== 'play' || !mineNow()) return false; const me = g.players[shown()];
+    if (LINE.includes(set.kind)) {
+      if (w.t === 'bust') return add({ s: me.left, d: 3 }); if (w.t === 'out') { if (!fewest(me.left)) return false; out(); return true; } if (w.t !== 'score') return false;
+      if (w.n === me.left && w.darts && fewest(w.n) && !net?.L.verify) { const last = w.darts.at(-1); return add(last[0] === 2 || last[1] === 50 ? { s: w.n, d: w.darts.length, out: true } : { s: w.n, d: 3 }); }
+      entry = String(w.n); enter(); return true;
+    }
+    const room = 3 - g.dart;
+    if (set.kind === 'killer') { if (w.t === 'end') { $('k-end').click(); return true; } if (w.t !== 'score') return false; const hits = (w.darts || [[2, w.n]]).slice(0, room).map(([m, n]) => ({ p: m === 2 ? g.players.findIndex(x => x.number === n && !x.out) : -1 })); return !w.darts && hits[0].p < 0 && w.n ? false : addEach(hits); }
+    if (w.t !== 'score') return false; const at = me.at === 21 ? 25 : me.at; if (w.darts) return addEach(w.darts.slice(0, room), ([m, n]) => ({ m: n === at || me.at === 21 && n === 50 ? set.jump && me.at < 21 ? m : 1 : 0 })); if (w.n !== at) return false; return add({ m: 1 });
+  }
+  function addEach(l, as = x => x) { const who = g.turn; for (const x of l) { if (g.turn !== who || g.winner !== null) break; const e = as(x); if (net) return add(l.map(as)); if (!add(e)) return false; } return true; }
   $('locUndo').onclick = undo; $('locBack').onclick = leave; $('wonUndo').onclick = undo;
   $('locRef').onclick = () => { setCalling(!calling()); refIcon(); toast(calling() ? 'Referee on' : 'Referee off', 1500); };
   function refIcon() { $('locRef').setAttribute('aria-pressed', calling()); }
@@ -264,5 +280,5 @@ export function localGames({ $, el, board, litBoard, buzz, ask, share, toast, go
   $('k-miss').onclick = () => add({ p: -1 }); $('k-end').onclick = () => { if (net) return add(Array.from({ length: 3 - g.dart }, () => ({ p: -1 }))); const t = g.turn, d = 3 - g.dart; for (let i = 0; i < d && g.turn === t; i++) { thrown.push({ p: -1 }); g = replay(set, thrown); } keep(); buzz(15); draw(); botSoon(); };
   $('c-miss').onclick = () => add({ m: 0 }); $('c-hit').onclick = () => add({ m: 1 }); $('c-dbl').onclick = () => add({ m: 2 }); $('c-tre').onclick = () => add({ m: 3 });
   for (const k of Object.keys(GAMES)) $('tile-' + k).onclick = () => { buzz(8); open(k); };
-  return { hub, draw, drawSetup, press, leave, remote, recover, resume, current, forget, say, slider, title: x => x.kind === '501' ? String(x.start) : GAMES[x.kind].name, and, refused: () => { said = false; cam.refused(); }, toss: liveToss, camOn: () => store.get('oche-cam') === '1', setCam: v => store.set('oche-cam', v ? '1' : '0'), off: () => { cam.stop(); clearTimeout(tossT); tossing = null; tosses.off(); net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
+  return { hub, draw, drawSetup, press, leave, remote, recover, resume, current, forget, say, slider, title: x => x.kind === '501' ? String(x.start) : GAMES[x.kind].name, and, refused: () => { said = false; cam.refused(); }, toss: liveToss, camOn: () => store.get('oche-cam') === '1', setCam: v => store.set('oche-cam', v ? '1' : '0'), voice, off: () => { cam.stop(); mic.stop(); clearTimeout(tossT); tossing = null; tosses.off(); net = null; set = g = null; thrown = []; clearTimeout(botT); lock?.release?.(); lock = null; } };
 }
