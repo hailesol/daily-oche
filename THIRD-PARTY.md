@@ -5,4 +5,4 @@
 - **ONNX Runtime Web 1.23.2** (`public/vendor/ort*`), Microsoft, MIT licence.
 - **Passion One** and **Barlow** (`public/fonts`), SIL Open Font License 1.1.
 - **qrcode-generator 1.4.4** (`public/vendor/qrcode-1.4.4.js`), Kazuhiko Arase, MIT licence.
-- **The referee's voice** (`public/ref`) was made for this game with the Kokoro-82M speech model (hexgrad, Apache-2.0), voice `bm_lewis`, run through sherpa-onnx. It isn't a recording or an imitation of a real referee. The crowd is made the same way, with synthesised clapping.
+- **The referee's voice** (`public/ref`) was made for this game with the Kokoro-82M speech model (hexgrad, Apache-2.0), voice `bm_lewis`, run through sherpa-onnx. It isn't a recording or an imitation of a real referee.

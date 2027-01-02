@@ -39,7 +39,7 @@ final class Bridge: NSObject, WKScriptMessageHandlerWithReply {
             else { UIImpactFeedbackGenerator(style: hard == 1 ? .medium : .light).impactOccurred() }
             return [:]
         case "call":
-            referee.call(ask["ids"] as? [String] ?? [], crowd: ask["crowd"] as? Bool ?? false)
+            referee.call(ask["ids"] as? [String] ?? [])
             return [:]
         case "share":
             guard let text = ask["text"] as? String, let owner else { return [:] }

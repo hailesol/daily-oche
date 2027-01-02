@@ -14,13 +14,12 @@ export const hush = () => { turn++; for (const s of playing) try { s.stop(); } c
 export async function call(...ids) { // one after another; a new call cuts off the last
   ids = ids.flat().filter(x => x !== null && x !== undefined).map(String); window.ocheCalls?.push(ids);
   if (!on || !ids.length) return;
-  const crowd = ids.includes('180') || ids.includes('match');
-  if (bridge) return void bridge.postMessage({ what: 'call', ids, crowd }).catch(() => {});
-  if (!ctx) return; hush(); const mine = turn, all = await Promise.all([...ids.map(load), crowd && load('crowd')]);
+  if (bridge) return void bridge.postMessage({ what: 'call', ids }).catch(() => {});
+  if (!ctx) return; hush(); const mine = turn, all = await Promise.all(ids.map(load));
   if (mine !== turn) return;
-  const play = (b, at, loud = 1) => { const s = ctx.createBufferSource(), g = ctx.createGain(); g.gain.value = loud; s.buffer = b; s.connect(g).connect(bus); s.start(at); playing.push(s); };
-  let at = ctx.currentTime + .03; const extra = all.pop();
-  for (const b of all) if (b) { play(b, at); if (extra && b === all[0]) play(extra, at + b.duration * .55, .7); at += b.duration + .12; }
+  const play = (b, at) => { const s = ctx.createBufferSource(); s.buffer = b; s.connect(bus); s.start(at); playing.push(s); };
+  let at = ctx.currentTime + .03;
+  for (const b of all) if (b) { play(b, at); at += b.duration + .12; }
 }
 export const calling = () => on;
 export function setCalling(v) { on = v; try { localStorage.setItem('daily-oche-voice', v ? '1' : '0'); } catch {} if (v) { wake(); setTimeout(() => call('on'), 60); } else hush(); }

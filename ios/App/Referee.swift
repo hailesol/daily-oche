@@ -6,22 +6,15 @@ final class Referee: NSObject, AVAudioPlayerDelegate {
     static var started = 0 // how many calls have begun, for the automatic check
     private var waiting: [AVAudioPlayer] = []
     private var now: AVAudioPlayer?
-    private var crowd: AVAudioPlayer?
 
-    func call(_ ids: [String], crowd wantsCrowd: Bool) {
-        now?.stop(); crowd?.stop(); now = nil; crowd = nil
+    func call(_ ids: [String]) {
+        now?.stop(); now = nil
         waiting = ids.compactMap(clip)
         guard !waiting.isEmpty else { return quiet() }
         let session = AVAudioSession.sharedInstance()
         try? session.setCategory(.playback, mode: .default, options: [.duckOthers])
         try? session.setActive(true)
         next()
-        if wantsCrowd, let first = now, let cheer = clip("crowd") {
-            cheer.volume = 0.7
-            cheer.delegate = self
-            crowd = cheer
-            cheer.play(atTime: cheer.deviceCurrentTime + first.duration * 0.55)
-        }
     }
 
     private func clip(_ id: String) -> AVAudioPlayer? {
@@ -41,7 +34,7 @@ final class Referee: NSObject, AVAudioPlayerDelegate {
     }
 
     private func quiet() { // lets other apps' sound come back up
-        guard now == nil, crowd?.isPlaying != true else { return }
+        guard now == nil else { return }
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }
 
@@ -49,7 +42,6 @@ final class Referee: NSObject, AVAudioPlayerDelegate {
         let done = ObjectIdentifier(player)
         Task { @MainActor in
             if let current = self.now, ObjectIdentifier(current) == done { self.next() }
-            else if let cheer = self.crowd, ObjectIdentifier(cheer) == done { self.crowd = nil; self.quiet() }
         }
     }
 }
