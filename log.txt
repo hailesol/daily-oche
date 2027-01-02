@@ -1,0 +1,6 @@
+Xcode 26.6
+Build version 17F113
+2027-01-02 17:59:48.990 appintentsmetadataprocessor[8575:30135] warning: Metadata extraction skipped. No AppIntents.framework dependency found.
+    iPhone 17 Pro Max (0AA1F280-BBF7-4AF3-B47D-5C7929129639) (Shutdown) 
+{"called":1,"ready":true,"seconds":66,"trouble":[],"url":"oche://app/"}
+{"secure":true,"camera":true,"isolated":false,"wake":true,"speech":true,"subtle":true,"view":"start","board":200,"post":true,"signedOut":401,"spotterFirst":2319,"spotter":800,"price":{},"buzz":{},"referee":{"seconds":2.568},"games":"games","slides":true,"scrolled":275,"page":0,"bar":0,"fonts":3}
