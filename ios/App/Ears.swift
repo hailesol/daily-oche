@@ -19,7 +19,7 @@ final class Ears {
         wanted = true
         let allowed = await withCheckedContinuation { done in Self.askSpeech { done.resume(returning: $0) } }
         guard allowed else { return "service-not-allowed" }
-        guard await AVAudioApplication.requestRecordPermission() else { return "not-allowed" }
+        guard await AVCaptureDevice.requestAccess(for: .audio) else { return "not-allowed" }
         guard wanted else { return nil }
         guard let recogniser, recogniser.isAvailable else { return "stopped" }
         do {
